@@ -1,6 +1,6 @@
 # GigaHub Exporter — Product Requirements
 
-**Status:** Draft 2 (§22 candidate endpoints probed 2026-07-12)
+**Status:** Draft 3 (committed scope — verified surface ships v1, Bell-side cross-check on by default; 2026-07-12)
 **Project:** `gigahub-exporter`
 **Primary environment:** Aether homelab
 **Target device:** Bell GigaHub (Sagemcom F@st 5690, ModelNumber `SagemcomFast5689E_Bell`)
@@ -22,7 +22,7 @@ The project is narrower than `vyos-exporter`. The GigaHub is not a general-purpo
 
 ## 1a. Evidence taxonomy
 
-Capability claims are tagged by how far they were verified: **[R]** reachable, **[S]** schema-verified, **[U]** units-calibrated, **[M]** counter semantics (monotonicity/reset/reboot), **[C]** cardinality-bounded. A requirement below the level it needs is **candidate** and must be backed by a captured, redacted fixture before it ships. Note: several §8 findings rest on a **single sample** — optical calibration, `CurrentBitRate` (assumed Mbps), `UpTime` (assumed seconds), and `RebootCount` (assumed monotonic) are **[R][S] but not yet [U]/[M]** and remain candidate for their units/semantics until repeated and raw-integer fixtures confirm them.
+Capability claims are tagged by how far they were verified: **[R]** reachable, **[S]** schema-verified, **[U]** units-calibrated, **[M]** counter semantics (monotonicity/reset/reboot), **[C]** cardinality-bounded. These tags are a **per-item build checklist**, not a gate on whether a capability ships: everything in §7.1–§7.2 is committed, and the tags only say what work remains to emit each value *correctly* — capture the redacted fixture, calibrate the unit, confirm the counter reset. Where a level is not yet met, the value still ships in its safe form (raw gauge before `[M]`, unit-suffixed metric only once `[U]`). Note: several §8 findings rest on a **single sample** — optical calibration, `CurrentBitRate` (assumed Mbps), `UpTime` (assumed seconds), and `RebootCount` (assumed monotonic) are **[R][S] but not yet [U]/[M]**; their units/semantics are confirmed by repeated + raw-integer fixtures during the build — a calibration task, not an inclusion gate.
 
 ## 2. Vision
 
@@ -175,18 +175,18 @@ The GigaHub connects to VyOS via a 10Gbps Ethernet handoff on `eth4`. VyOS handl
 - Read-only `check`/preflight command.
 - Systemd service with readiness notification and watchdog.
 
-### 7.2 Verified-populated, out of scope by default
+### 7.2 Verified-populated Bell-side cross-check (on by default)
 
-The following are **verified populated** (§8.8) and reflect the GigaHub's *own* Bell-side / rack-segment view. They are **not** core collectors — VyOS / `vyos-exporter` own the Aether network's PPPoE, routing, NAT, DNS, and DHCP — but are available to the **opt-in cross-check collector (§9.10)**, which reads only non-secret session state:
+The following are **verified populated** (§8.8) and reflect the GigaHub's *own* Bell-side / rack-segment view. VyOS / `vyos-exporter` remain **authoritative** for the Aether network's PPPoE, routing, NAT, DNS, and DHCP — this is a **cross-check, not a replacement** — but the collector is **on by default** (no hiding: the GigaHub's own WAN view is worth having), reading only non-secret session state:
 
 - `Device/PPP` (session state only — **never the Bell credentials**), `Device/IP`, `Device/DNS`, `Device/NAT`, `Device/DHCPv4`.
 
-### 7.3 Candidate / unverified
+### 7.3 Expansion — probe-to-ship and genuinely-deferred
 
-- Optical threshold alerting using device-reported Lower/Upper limits — sentinel/unset on the verified device; must not be used until proven meaningful.
-- `Device/WiFi`, `Device/Firewall`, `Device/Routing`, `Device/Services`, `Device/USB`, and deeper `Device/Optical`/`G988` PON detail — structurally present but **unprobed**. Live probing is a NEXT step before any becomes a requirement.
+- Optical threshold alerting using device-reported Lower/Upper limits — sentinel/unset on the verified device (§22.2); thresholds are derived independently in Grafana rather than read from the device. This stays off **on the merits**, not as a hedge.
+- `Device/WiFi`, `Device/Firewall`, `Device/Routing`, `Device/Services`, `Device/USB`, and deeper `Device/Optical`/`G988` PON detail — structurally present but **unprobed**. These are **probe-to-ship**: probed during the build and added as collectors if the device serves useful data. Their only gate is what the device actually exposes, not evidence discipline.
 
-Evidence discipline (§1a) applies: "endpoint verified", "schema verified", and "in scope" are distinct; unresolved items stay candidate.
+Evidence discipline (§1a) governs *how* a value is emitted (units/semantics confirmed before they are trusted), not whether a probe-reachable capability ships.
 
 ## 8. Verified live findings
 
@@ -283,9 +283,9 @@ Only the following XPaths are verified as populated on the live device:
 - `Device/Ethernet`
 - `Device/Hosts`
 
-### 8.8 GigaHub self-view endpoints (verified populated, out of scope by default)
+### 8.8 GigaHub self-view endpoints (verified populated, default-on cross-check)
 
-The following paths are **verified populated** on the current firmware and reflect the GigaHub's *own* Bell-side / rack-segment view. They are **not** collected by the core exporter — VyOS / `vyos-exporter` own the Aether network's PPPoE, routing, NAT, DNS, and DHCP — but are available to the opt-in cross-check collector (§9.10):
+The following paths are **verified populated** on the current firmware and reflect the GigaHub's *own* Bell-side / rack-segment view. VyOS / `vyos-exporter` stay authoritative for the Aether network's PPPoE, routing, NAT, DNS, and DHCP; these are collected by the **default-on cross-check collector (§9.10)** as a complementary WAN signal, never as a replacement:
 
 - `Device/PPP` — PPP Interfaces[1] (GigaHub's own PPP session). **Contains the Bell PPPoE Username/Password — MUST NEVER be read, stored, or exposed.**
 - `Device/IP` — IP Interfaces[6].
@@ -293,7 +293,7 @@ The following paths are **verified populated** on the current firmware and refle
 - `Device/NAT` — PortMappings[1].
 - `Device/DHCPv4` — Server.Pools[3] (GigaHub DHCP for 192.168.2.0/24).
 
-Endpoints still unprobed (WiFi, Firewall, Routing, Services, USB, deeper G988/PON detail) remain candidate expansion pending a further probe.
+Endpoints still unprobed (WiFi, Firewall, Routing, Services, USB, deeper G988/PON detail) are probe-to-ship expansion (§7.3) — probed during the build, added if populated.
 
 ## 9. Functional requirements
 
@@ -470,9 +470,9 @@ Host identity fields (IP, MAC, hostname) shall appear in observation payloads, n
 
 **Scope limitation:** The GigaHub's host table only contains devices on the 192.168.2.0/24 rack segment. VLAN clients (10.0.x) are NAT'd behind VyOS and are invisible. Observations from this collector therefore have **limited identity value** compared to `vyos-exporter`'s DHCP and neighbor collectors. This is a secondary identity source, not a primary one.
 
-### 9.10 GigaHub self-view / Bell-side WAN cross-check collector (candidate, opt-in)
+### 9.10 GigaHub self-view / Bell-side WAN cross-check collector (on by default)
 
-Disabled by default. When explicitly enabled, this collector reads the GigaHub's *own* view of the Bell-side WAN and rack segment as a **cross-check** against VyOS — never as a replacement for VyOS ownership. Verified-populated sources (§8.8): `Device/PPP`, `Device/IP`, `Device/DNS`, `Device/NAT`, `Device/DHCPv4`.
+**On by default.** This collector reads the GigaHub's *own* view of the Bell-side WAN and rack segment as a **cross-check** against VyOS — never as a replacement for VyOS ownership. Verified-populated sources (§8.8): `Device/PPP`, `Device/IP`, `Device/DNS`, `Device/NAT`, `Device/DHCPv4`. It can be disabled, but the default is on — the GigaHub's WAN view is not hidden behind a flag.
 
 It shall export only **non-secret session / operational state**:
 
@@ -901,7 +901,7 @@ See Section 19.4 for the initial alert set.
 
 ## 22. Open questions
 
-1. **Endpoint probe completed (2026-07-12):** `Device/PPP`, `Device/IP`, `Device/DNS`, `Device/NAT`, `Device/DHCPv4` are now **verified populated** (§8.8) and available to the opt-in cross-check collector (§9.10); `Device/Optical` PON detail (`PonStats`, `RogueOnu`, `CATV`, `SupportedSFPs`) is verified and folded into §8.2 / §9.6. Endpoints still unprobed (WiFi, Firewall, Routing, Services, USB, deeper G988) remain candidate expansion, to be confirmed before becoming collectors.
+1. **Endpoint probe completed (2026-07-12):** `Device/PPP`, `Device/IP`, `Device/DNS`, `Device/NAT`, `Device/DHCPv4` are **verified populated** (§8.8) and read by the **default-on cross-check collector (§9.10)**; `Device/Optical` PON detail (`PonStats`, `RogueOnu`, `CATV`, `SupportedSFPs`) is verified and folded into §8.2 / §9.6. Endpoints still unprobed (WiFi, Firewall, Routing, Services, USB, deeper G988) are **probe-to-ship** expansion (§7.3).
 
 2. **Optical thresholds:** The device-reported Lower/Upper optical thresholds and transmit-power thresholds are sentinel/unset on the verified device. Should the exporter attempt to read them for informational purposes, or ignore them entirely? Current recommendation: ignore; derive thresholds independently in Grafana.
 
@@ -930,8 +930,8 @@ See Section 19.4 for the initial alert set.
 | Network exposure | Metrics/health on loopback or monitoring-stack internal address |
 | Operational output | Prometheus/OpenMetrics `/metrics` served from cache |
 | Credential delivery | Aether SOPS → systemd credential/password file |
-| Scope boundary | Optical + GPON + Ethernet handoff + device health + rack-segment hosts only |
-| Non-goals | PPPoE, routing, firewall, NAT, VLAN identity, per-uplink throughput |
+| Scope boundary | Optical + GPON + Ethernet handoff + device health + rack-segment hosts + default-on Bell-side WAN cross-check (GigaHub's own non-secret view) |
+| Non-goals | Owning PPPoE, routing, firewall, NAT, VLAN identity, per-uplink throughput (all VyOS-authoritative) — the default-on cross-check reads only the GigaHub's *own* non-secret view (§9.10), never Bell credentials |
 | Complementary | vyos-exporter owns WAN/routing/identity; host node-exporter owns throughput |
 | Infrastructure ownership | Deployment, systemd, Prometheus scrape, Grafana, alerts, SOPS live in Aether |
 
