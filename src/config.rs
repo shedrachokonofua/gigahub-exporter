@@ -1,1 +1,734 @@
 //! Typed configuration and validation.
+//!
+//! Reads `config.toml` into a validated `Config`. All validation errors are
+//! aggregated into a single report; the caller decides whether to fatal-exit.
+
+use serde::Deserialize;
+use std::fmt;
+use std::fs;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+// ---------------------------------------------------------------------------
+// Config roots
+// ---------------------------------------------------------------------------
+
+/// Complete application configuration (resolved, not directly deserialized).
+#[derive(Debug)]
+pub struct Config {
+    pub server: ServerConfig,
+    pub device: DeviceConfig,
+    pub auth: AuthConfig,
+    pub collectors: CollectorsConfig,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServerConfig {
+    #[serde(default = "default_listen")]
+    pub listen: SocketAddr,
+    #[serde(default = "default_shutdown_timeout", with = "humantime_serde")]
+    pub shutdown_timeout: Duration,
+    pub state_directory: PathBuf,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceConfig {
+    pub address: String,
+    #[serde(default = "default_request_timeout", with = "humantime_serde")]
+    pub request_timeout: Duration,
+    #[serde(default = "default_max_concurrent")]
+    pub max_concurrent_requests: u8,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthConfig {
+    pub method: String,
+    pub username_file: PathBuf,
+    pub password_file: PathBuf,
+}
+
+// ---------------------------------------------------------------------------
+// Resolved collector configs (public)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub struct CollectorsConfig {
+    pub device_info: CollectorEntry,
+    pub optical: CollectorEntry,
+    pub gpon: CollectorEntry,
+    pub ethernet: EthernetCollectorEntry,
+    pub hosts: CollectorEntry,
+    pub selfview: CollectorEntry,
+}
+
+#[derive(Debug, Clone)]
+pub struct CollectorEntry {
+    pub enabled: bool,
+    pub interval: Duration,
+    pub timeout: Duration,
+}
+
+#[derive(Debug, Clone)]
+pub struct EthernetCollectorEntry {
+    pub enabled: bool,
+    pub interval: Duration,
+    pub timeout: Duration,
+    pub handoff_interface: String,
+}
+
+// ---------------------------------------------------------------------------
+// Raw deserialization types (timeout is Option so we can compute default)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCollectorsConfig {
+    #[serde(default)]
+    device_info: RawDeviceInfoEntry,
+    #[serde(default)]
+    optical: RawCollectorEntry,
+    #[serde(default)]
+    gpon: RawCollectorEntry,
+    #[serde(default)]
+    ethernet: RawEthernetEntry,
+    #[serde(default)]
+    hosts: RawHostsEntry,
+    #[serde(default)]
+    selfview: RawSelfViewEntry,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCollectorEntry {
+    #[serde(default = "default_true")]
+    enabled: bool,
+    #[serde(default = "default_interval_30s", with = "humantime_serde")]
+    interval: Duration,
+    #[serde(default, with = "humantime_serde::option")]
+    timeout: Option<Duration>,
+}
+
+impl Default for RawCollectorEntry {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            interval: Duration::from_secs(30),
+            timeout: None,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawDeviceInfoEntry {
+    #[serde(default = "default_true")]
+    enabled: bool,
+    #[serde(default = "default_interval_5m", with = "humantime_serde")]
+    interval: Duration,
+    #[serde(default, with = "humantime_serde::option")]
+    timeout: Option<Duration>,
+}
+
+impl Default for RawDeviceInfoEntry {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            interval: Duration::from_secs(300),
+            timeout: None,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawHostsEntry {
+    #[serde(default = "default_true")]
+    enabled: bool,
+    #[serde(default = "default_interval_5m", with = "humantime_serde")]
+    interval: Duration,
+    #[serde(default, with = "humantime_serde::option")]
+    timeout: Option<Duration>,
+}
+
+impl Default for RawHostsEntry {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            interval: Duration::from_secs(300),
+            timeout: None,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawEthernetEntry {
+    #[serde(default = "default_true")]
+    enabled: bool,
+    #[serde(default = "default_interval_30s", with = "humantime_serde")]
+    interval: Duration,
+    #[serde(default, with = "humantime_serde::option")]
+    timeout: Option<Duration>,
+    #[serde(default = "default_handoff")]
+    handoff_interface: String,
+}
+
+impl Default for RawEthernetEntry {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            interval: Duration::from_secs(30),
+            timeout: None,
+            handoff_interface: "eth4".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawSelfViewEntry {
+    #[serde(default = "default_true")]
+    enabled: bool,
+    #[serde(default = "default_interval_2m", with = "humantime_serde")]
+    interval: Duration,
+    #[serde(default, with = "humantime_serde::option")]
+    timeout: Option<Duration>,
+}
+
+impl Default for RawSelfViewEntry {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            interval: Duration::from_secs(120),
+            timeout: None,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Default helpers
+// ---------------------------------------------------------------------------
+
+fn default_listen() -> SocketAddr {
+    SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 9343))
+}
+
+fn default_shutdown_timeout() -> Duration {
+    Duration::from_secs(15)
+}
+
+fn default_request_timeout() -> Duration {
+    Duration::from_secs(15)
+}
+
+fn default_max_concurrent() -> u8 {
+    1
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_interval_30s() -> Duration {
+    Duration::from_secs(30)
+}
+
+fn default_interval_5m() -> Duration {
+    Duration::from_secs(300)
+}
+
+fn default_interval_2m() -> Duration {
+    Duration::from_secs(120)
+}
+
+fn default_handoff() -> String {
+    "eth4".to_string()
+}
+
+// ---------------------------------------------------------------------------
+// Credentials
+// ---------------------------------------------------------------------------
+
+/// Loaded credentials. Debug is redacted; never Clone or Serialize.
+pub struct Credentials {
+    pub username: String,
+    password: String,
+}
+
+impl fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Credentials").finish_non_exhaustive()
+    }
+}
+
+#[allow(dead_code)]
+impl Credentials {
+    /// Returns the password. Only the session manager should call this.
+    pub(crate) fn password(&self) -> &str {
+        &self.password
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Config loading
+// ---------------------------------------------------------------------------
+
+/// Loads and validates the configuration from `path`.
+pub fn load(path: &Path) -> Result<Config, ConfigError> {
+    let content = fs::read_to_string(path).map_err(|e| ConfigError {
+        errors: vec![format!("cannot read config: {e}")],
+    })?;
+
+    let raw: RawConfig = toml::from_str(&content).map_err(|e| ConfigError {
+        errors: vec![format!("cannot parse config: {e}")],
+    })?;
+
+    let config = resolve(raw);
+    validate(&config)?;
+    Ok(config)
+}
+
+/// Intermediate deserialization target.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawConfig {
+    server: ServerConfig,
+    device: DeviceConfig,
+    auth: AuthConfig,
+    #[serde(default)]
+    collectors: RawCollectorsConfig,
+}
+
+/// Resolve raw config into final config, computing timeout defaults.
+fn resolve(raw: RawConfig) -> Config {
+    let c = raw.collectors;
+    Config {
+        server: raw.server,
+        device: raw.device,
+        auth: raw.auth,
+        collectors: CollectorsConfig {
+            device_info: resolve_entry(
+                c.device_info.enabled,
+                c.device_info.interval,
+                c.device_info.timeout,
+            ),
+            optical: resolve_entry(c.optical.enabled, c.optical.interval, c.optical.timeout),
+            gpon: resolve_entry(c.gpon.enabled, c.gpon.interval, c.gpon.timeout),
+            hosts: resolve_entry(c.hosts.enabled, c.hosts.interval, c.hosts.timeout),
+            ethernet: EthernetCollectorEntry {
+                enabled: c.ethernet.enabled,
+                interval: c.ethernet.interval,
+                timeout: resolve_timeout(c.ethernet.interval, c.ethernet.timeout),
+                handoff_interface: c.ethernet.handoff_interface,
+            },
+            selfview: resolve_entry(c.selfview.enabled, c.selfview.interval, c.selfview.timeout),
+        },
+    }
+}
+
+fn resolve_entry(enabled: bool, interval: Duration, timeout: Option<Duration>) -> CollectorEntry {
+    CollectorEntry {
+        enabled,
+        interval,
+        timeout: resolve_timeout(interval, timeout),
+    }
+}
+
+/// Default timeout = min(interval, 30s) when not explicitly set.
+fn resolve_timeout(interval: Duration, timeout: Option<Duration>) -> Duration {
+    timeout.unwrap_or_else(|| interval.min(Duration::from_secs(30)))
+}
+
+/// Loads credentials from the configured files.
+pub fn load_credentials(auth: &AuthConfig) -> Result<Credentials, ConfigError> {
+    let username = read_cred_file(&auth.username_file, "username")?;
+    let password = read_cred_file(&auth.password_file, "password")?;
+    Ok(Credentials { username, password })
+}
+
+fn read_cred_file(path: &Path, label: &str) -> Result<String, ConfigError> {
+    let content = fs::read_to_string(path).map_err(|e| ConfigError {
+        errors: vec![format!("cannot read {label} file {}: {e}", path.display())],
+    })?;
+    // Trim exactly one trailing \n or \r\n if present
+    let trimmed = if content.ends_with("\r\n") {
+        &content[..content.len() - 2]
+    } else if content.ends_with('\n') {
+        &content[..content.len() - 1]
+    } else {
+        &content
+    };
+    if trimmed.is_empty() {
+        return Err(ConfigError {
+            errors: vec![format!("{label} file {} is empty", path.display())],
+        });
+    }
+    Ok(trimmed.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Validation
+// ---------------------------------------------------------------------------
+
+/// Validation error — aggregates all problems.
+#[derive(Debug, thiserror::Error)]
+#[error("configuration errors:\n{}", errors.join("\n"))]
+pub struct ConfigError {
+    pub errors: Vec<String>,
+}
+
+fn validate(config: &Config) -> Result<(), ConfigError> {
+    let mut errs: Vec<String> = Vec::new();
+
+    // auth.method
+    if config.auth.method != "sha512" {
+        errs.push("MD5 is not selectable; sha512 is mandatory (REQ 8.6)".to_string());
+    }
+
+    // device.address — just check non-empty; hostnames are valid
+    if config.device.address.trim().is_empty() {
+        errs.push("device.address must not be empty".to_string());
+    }
+
+    // server.listen — must not be unspecified
+    let listen = &config.server.listen;
+    if listen.ip().is_unspecified() {
+        errs.push(format!(
+            "listen {listen} must be loopback or a specific internal address"
+        ));
+    }
+
+    // server.state_directory
+    if config.server.state_directory.as_os_str().is_empty() {
+        errs.push("server.state_directory must not be empty".to_string());
+    }
+
+    // auth files
+    if config.auth.username_file.as_os_str().is_empty() {
+        errs.push("auth.username_file must not be empty".to_string());
+    }
+    if config.auth.password_file.as_os_str().is_empty() {
+        errs.push("auth.password_file must not be empty".to_string());
+    }
+
+    // request_timeout
+    let rt = config.device.request_timeout;
+    if rt < Duration::from_secs(1) || rt > Duration::from_secs(120) {
+        errs.push(format!(
+            "device.request_timeout must be 1s..=120s, got {rt:?}"
+        ));
+    }
+
+    // max_concurrent_requests
+    let mc = config.device.max_concurrent_requests;
+    if !(1..=2).contains(&mc) {
+        errs.push(format!(
+            "device.max_concurrent_requests must be 1..=2, got {mc}"
+        ));
+    }
+
+    let rt = config.device.request_timeout;
+
+    // Validate each collector (always, even when disabled)
+    validate_collector("device_info", &config.collectors.device_info, rt, &mut errs);
+    validate_collector("optical", &config.collectors.optical, rt, &mut errs);
+    validate_collector("gpon", &config.collectors.gpon, rt, &mut errs);
+    validate_collector("hosts", &config.collectors.hosts, rt, &mut errs);
+    validate_collector_eth("ethernet", &config.collectors.ethernet, rt, &mut errs);
+    validate_collector("selfview", &config.collectors.selfview, rt, &mut errs);
+
+    // ethernet handoff_interface
+    if config.collectors.ethernet.enabled && config.collectors.ethernet.handoff_interface.is_empty()
+    {
+        errs.push(
+            "collectors.ethernet.handoff_interface must not be empty when enabled".to_string(),
+        );
+    }
+
+    if !errs.is_empty() {
+        return Err(ConfigError { errors: errs });
+    }
+    Ok(())
+}
+
+fn validate_collector(
+    name: &str,
+    entry: &CollectorEntry,
+    request_timeout: Duration,
+    errs: &mut Vec<String>,
+) {
+    let interval = entry.interval;
+    let timeout = entry.timeout;
+
+    if interval < Duration::from_secs(5) {
+        errs.push(format!(
+            "collectors.{name}.interval must be >= 5s, got {interval:?}"
+        ));
+    }
+    if interval > Duration::from_secs(86400) {
+        errs.push(format!(
+            "collectors.{name}.interval must be <= 24h, got {interval:?}"
+        ));
+    }
+    if timeout > interval {
+        errs.push(format!(
+            "collectors.{name}.timeout ({timeout:?}) must not exceed interval ({interval:?})"
+        ));
+    }
+    if timeout < request_timeout {
+        errs.push(format!(
+            "collectors.{name}.timeout ({timeout:?}) must be >= device.request_timeout ({request_timeout:?})"
+        ));
+    }
+}
+
+fn validate_collector_eth(
+    name: &str,
+    entry: &EthernetCollectorEntry,
+    request_timeout: Duration,
+    errs: &mut Vec<String>,
+) {
+    let interval = entry.interval;
+    let timeout = entry.timeout;
+
+    if interval < Duration::from_secs(5) {
+        errs.push(format!(
+            "collectors.{name}.interval must be >= 5s, got {interval:?}"
+        ));
+    }
+    if interval > Duration::from_secs(86400) {
+        errs.push(format!(
+            "collectors.{name}.interval must be <= 24h, got {interval:?}"
+        ));
+    }
+    if timeout > interval {
+        errs.push(format!(
+            "collectors.{name}.timeout ({timeout:?}) must not exceed interval ({interval:?})"
+        ));
+    }
+    if timeout < request_timeout {
+        errs.push(format!(
+            "collectors.{name}.timeout ({timeout:?}) must be >= device.request_timeout ({request_timeout:?})"
+        ));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    fn temp_config(toml: &str) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, toml).unwrap();
+        (dir, path)
+    }
+
+    fn minimal_config() -> String {
+        r#"
+[server]
+state_directory = "/tmp/gh"
+
+[device]
+address = "192.168.2.1"
+
+[auth]
+method = "sha512"
+username_file = "/tmp/u"
+password_file = "/tmp/p"
+"#
+        .to_string()
+    }
+
+    #[test]
+    fn parses_minimal_config() {
+        let (_dir, path) = temp_config(&minimal_config());
+        let config = load(&path).unwrap();
+        assert_eq!(
+            config.server.listen,
+            SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(127, 0, 0, 1), 9343))
+        );
+        assert_eq!(config.auth.method, "sha512");
+        assert_eq!(
+            config.collectors.device_info.interval,
+            Duration::from_secs(300)
+        );
+    }
+
+    #[test]
+    fn rejects_md5_method() {
+        let toml = minimal_config().replace("sha512", "md5");
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        assert!(err.errors.iter().any(|e| e.contains("MD5")));
+    }
+
+    #[test]
+    fn rejects_empty_device_address() {
+        let toml = minimal_config().replace("192.168.2.1", "");
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        assert!(err.errors.iter().any(|e| e.contains("empty")));
+    }
+
+    #[test]
+    fn hostname_device_address_accepted() {
+        let toml = minimal_config().replace("192.168.2.1", "gigahub.local");
+        let (_dir, path) = temp_config(&toml);
+        let config = load(&path).unwrap();
+        assert_eq!(config.device.address, "gigahub.local");
+    }
+
+    #[test]
+    fn rejects_unspecified_listen() {
+        let toml = minimal_config().replace(
+            "[server]\nstate_directory = \"/tmp/gh\"",
+            "[server]\nlisten = \"0.0.0.0:9343\"\nstate_directory = \"/tmp/gh\"",
+        );
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        let msgs = err.errors.join(" ");
+        assert!(
+            msgs.contains("unspecified") || msgs.contains("loopback"),
+            "expected unspecified/loopback in: {msgs}"
+        );
+    }
+
+    #[test]
+    fn rejects_empty_state_directory() {
+        let toml = minimal_config().replace("\"/tmp/gh\"", "\"\"");
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        assert!(err.errors.iter().any(|e| e.contains("state_directory")));
+    }
+
+    #[test]
+    fn rejects_empty_username_file() {
+        let toml = minimal_config().replace("\"/tmp/u\"", "\"\"");
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        assert!(err.errors.iter().any(|e| e.contains("username_file")));
+    }
+
+    #[test]
+    fn rejects_interval_too_short() {
+        let toml = minimal_config() + "\n[collectors.optical]\ninterval = \"2s\"\n";
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        let msgs = err.errors.join(" ");
+        assert!(
+            msgs.contains("optical") && msgs.contains("interval"),
+            "expected optical+interval in: {msgs}"
+        );
+    }
+
+    #[test]
+    fn rejects_timeout_gt_interval() {
+        let toml =
+            minimal_config() + "\n[collectors.optical]\ninterval = \"30s\"\ntimeout = \"60s\"\n";
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        let msgs = err.errors.join(" ");
+        assert!(
+            msgs.contains("timeout") && msgs.contains("exceed"),
+            "expected timeout+exceed in: {msgs}"
+        );
+    }
+
+    #[test]
+    fn rejects_empty_handoff_interface() {
+        let toml = minimal_config() + "\n[collectors.ethernet]\nhandoff_interface = \"\"\n";
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        assert!(err.errors.iter().any(|e| e.contains("handoff_interface")));
+    }
+
+    #[test]
+    fn unknown_key_rejected() {
+        let toml = minimal_config() + "\nunknown_key = 1\n";
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        assert!(err.errors.iter().any(|e| e.contains("unknown")));
+    }
+
+    #[test]
+    fn credential_trim_newline() {
+        let dir = tempfile::tempdir().unwrap();
+        let u = dir.path().join("u");
+        let p = dir.path().join("p");
+        fs::write(&u, "admin\n").unwrap();
+        fs::write(&p, "secret\r\n").unwrap();
+
+        let auth = AuthConfig {
+            method: "sha512".into(),
+            username_file: u,
+            password_file: p,
+        };
+        let creds = load_credentials(&auth).unwrap();
+        assert_eq!(creds.username, "admin");
+        assert_eq!(creds.password(), "secret");
+    }
+
+    #[test]
+    fn credential_empty_file_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let u = dir.path().join("u");
+        let p = dir.path().join("p");
+        fs::write(&u, "admin\n").unwrap();
+        fs::write(&p, "").unwrap();
+
+        let auth = AuthConfig {
+            method: "sha512".into(),
+            username_file: u,
+            password_file: p,
+        };
+        let err = load_credentials(&auth).unwrap_err();
+        assert!(err.errors.iter().any(|e| e.contains("empty")));
+    }
+
+    #[test]
+    fn validates_timing_when_disabled() {
+        let toml =
+            minimal_config() + "\n[collectors.optical]\nenabled = false\ninterval = \"2s\"\n";
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        let msgs = err.errors.join(" ");
+        assert!(
+            msgs.contains("optical") && msgs.contains("interval"),
+            "expected optical+interval in: {msgs}"
+        );
+    }
+
+    #[test]
+    fn rejects_timeout_below_request_timeout() {
+        let toml = minimal_config() + "\n[collectors.optical]\ntimeout = \"5s\"\n";
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        let msgs = err.errors.join(" ");
+        assert!(
+            msgs.contains("timeout") && msgs.contains("request_timeout"),
+            "expected timeout+request_timeout in: {msgs}"
+        );
+    }
+
+    #[test]
+    fn default_timeout_is_min_of_interval_and_30s() {
+        // Set request_timeout low enough that the default doesn't conflict
+        let toml = minimal_config().replace(
+            "address = \"192.168.2.1\"",
+            "address = \"192.168.2.1\"\nrequest_timeout = \"5s\"",
+        ) + "\n[collectors.optical]\ninterval = \"10s\"\n";
+        let (_dir, path) = temp_config(&toml);
+        let config = load(&path).unwrap();
+        assert_eq!(config.collectors.optical.timeout, Duration::from_secs(10));
+    }
+}
