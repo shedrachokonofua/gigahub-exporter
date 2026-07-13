@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
 use axum::{Router, routing::post};
@@ -16,6 +16,7 @@ use tokio::net::TcpListener;
 /// Tracks login count, request_id monotonicity, and cnonce freshness.
 pub struct StubDevice {
     pub login_count: AtomicU64,
+    pub login_should_fail: AtomicBool,
     pub request_ids: Mutex<Vec<u64>>,
     pub cnonces: Mutex<Vec<u32>>,
     pub get_value_responses: Mutex<HashMap<&'static str, Value>>,
@@ -30,6 +31,7 @@ impl StubDevice {
     pub fn new() -> Self {
         Self {
             login_count: AtomicU64::new(0),
+            login_should_fail: AtomicBool::new(false),
             request_ids: Mutex::new(Vec::new()),
             cnonces: Mutex::new(Vec::new()),
             get_value_responses: Mutex::new(HashMap::new()),
@@ -79,6 +81,15 @@ impl StubDevice {
         match method {
             "logIn" => {
                 self.login_count.fetch_add(1, Ordering::SeqCst);
+                if self.login_should_fail.load(Ordering::SeqCst) {
+                    return json!({
+                        "reply": {
+                            "error": {"code": 1, "description": "AUTH_ERROR"},
+                            "actions": []
+                        }
+                    })
+                    .to_string();
+                }
                 json!({
                     "reply": {
                         "uid": 0, "id": 0,
@@ -207,15 +218,14 @@ pub async fn start_stub() -> (String, Arc<StubDevice>, tokio::task::JoinHandle<(
     (format!("127.0.0.1:{}", addr.port()), stub, server)
 }
 
-/// Create SessionMetrics with real gauges for testing.
 pub fn test_metrics() -> gigahub_exporter::device::session::SessionMetrics {
     use gigahub_exporter::device::session::SessionMetrics;
     use prometheus_client::metrics::gauge::Gauge;
 
     SessionMetrics {
-        authenticated: Arc::new(Gauge::default()),
-        last_auth_timestamp: Arc::new(Gauge::default()),
-        consecutive_auth_failures: Arc::new(Gauge::default()),
+        authenticated: Gauge::default(),
+        last_auth_timestamp: Gauge::default(),
+        consecutive_auth_failures: Gauge::default(),
         auth_timestamp: Arc::new(arc_swap::ArcSwapOption::empty()),
     }
 }

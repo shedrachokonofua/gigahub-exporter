@@ -239,16 +239,18 @@ fn classify_reply_error(reply: &Value, is_login: bool) -> Result<(), DeviceError
         .and_then(|v| v.as_str())
         .unwrap_or("");
 
-    if is_success(code, desc) {
-        return Ok(());
-    }
-
+    // Check auth/session errors BEFORE success literals — a SESSION_EXPIRED
+    // description with a success code must still trigger re-auth.
     if is_auth_error(desc) {
         return if is_login {
             Err(DeviceError::Auth)
         } else {
             Err(DeviceError::Session)
         };
+    }
+
+    if is_success(code, desc) {
+        return Ok(());
     }
 
     Err(DeviceError::Parse("device error reply"))
@@ -265,16 +267,17 @@ fn classify_action_error(action: &Value, is_login: bool) -> Result<(), DeviceErr
         .and_then(|v| v.as_str())
         .unwrap_or("");
 
-    if is_success(code, desc) {
-        return Ok(());
-    }
-
+    // Check auth/session errors BEFORE success literals
     if is_auth_error(desc) {
         return if is_login {
             Err(DeviceError::Auth)
         } else {
             Err(DeviceError::Session)
         };
+    }
+
+    if is_success(code, desc) {
+        return Ok(());
     }
 
     Err(DeviceError::Parse("device error reply"))
@@ -321,13 +324,17 @@ mod tests {
             cred,
             "746f12b6194256040c5cefe513017a8d19d0739e07d7235c862253a7216d630933392c4d2d985e7a7d7264de1b8b21aa557241feafef1aa3fb76fc2798550f65"
         );
+    }
+
+    #[test]
+    fn auth_key_golden() {
         let pw_hash = password_hash("testpass");
         let cred = credential_hash("admin", "nonce", &pw_hash);
         let ak = auth_key(&cred, 0, "42");
-        // Just verify it's deterministic and 128 hex chars
-        assert_eq!(ak.len(), 128);
-        let ak2 = auth_key(&cred, 0, "42");
-        assert_eq!(ak, ak2);
+        assert_eq!(
+            ak,
+            "e86b5017c4bb993dcb4fc6263e0464c7ca739c10efe26829006358e932dc57e3dc1cc4d4830f689d9d329ddfabe722c8396817ff7cdd4f2c021ce73b597fae9c"
+        );
     }
 
     #[test]
@@ -360,24 +367,19 @@ mod tests {
     #[test]
     fn login_envelope_golden() {
         let body = build_login("admin", 12345, "abc123");
-        let v: Value = serde_json::from_str(&body).unwrap();
-        let req = &v["request"];
-        assert_eq!(req["id"], 0);
-        assert_eq!(req["session-id"], -1);
-        assert_eq!(req["cnonce"], 12345);
-        assert_eq!(req["auth-key"], "abc123");
-        assert_eq!(req["actions"][0]["method"], "logIn");
+        assert_eq!(
+            body,
+            r#"{"request":{"actions":[{"id":0,"method":"logIn","parameters":{"persistent":"true","session-options":{"capability-depth":2,"capability-flags":{"default-value":false,"description":false,"name":true,"restriction":true},"context-flags":{"get-content-name":true,"local-time":true},"language":"ident","nss":[{"name":"gtw","uri":"http://sagemcom.com/gateway-data"}],"time-format":"ISO_8601"},"user":"admin"}}],"auth-key":"abc123","cnonce":12345,"id":0,"priority":true,"session-id":-1}}"#
+        );
     }
 
     #[test]
     fn get_value_envelope_golden() {
         let body = build_get_value(42, 7, "Device/Info", 999, "key");
-        let v: Value = serde_json::from_str(&body).unwrap();
-        let req = &v["request"];
-        assert_eq!(req["id"], 7);
-        assert_eq!(req["session-id"], 42);
-        assert_eq!(req["actions"][0]["method"], "getValue");
-        assert_eq!(req["actions"][0]["xpath"], "Device/Info");
+        assert_eq!(
+            body,
+            r#"{"request":{"actions":[{"id":0,"method":"getValue","options":null,"xpath":"Device/Info"}],"auth-key":"key","cnonce":999,"id":7,"priority":false,"session-id":42}}"#
+        );
     }
 
     #[test]
@@ -421,6 +423,67 @@ mod tests {
         let body = reply.to_string();
         let result = parse_get_value_reply(body.as_bytes()).unwrap();
         assert_eq!(result["ModelName"], "5690");
+    }
+
+    #[test]
+    fn wire_login_fixture_round_trip() {
+        let body = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/wire_login_reply.json"
+        ))
+        .unwrap();
+        let result = parse_login_reply(&body).unwrap();
+        assert_eq!(result.session_id, 99);
+        assert_eq!(result.server_nonce, "server_nonce_value");
+    }
+
+    #[test]
+    fn wire_get_value_fixture_round_trip() {
+        let body = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/wire_getvalue_reply.json"
+        ))
+        .unwrap();
+        let result = parse_get_value_reply(&body).unwrap();
+        assert_eq!(result["ModelName"], "5690");
+    }
+
+    #[test]
+    fn wire_auth_error_fixture_round_trip() {
+        let body = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/wire_auth_error_reply.json"
+        ))
+        .unwrap();
+        let err = parse_get_value_reply(&body).unwrap_err();
+        assert!(matches!(err, DeviceError::Session));
+    }
+
+    #[test]
+    fn classify_auth_before_success() {
+        let reply = json!({
+            "error": {"code": 16777216, "description": "SESSION_EXPIRED"}
+        });
+        assert!(matches!(
+            classify_reply_error(&reply, false),
+            Err(DeviceError::Session)
+        ));
+        assert!(matches!(
+            classify_reply_error(&reply, true),
+            Err(DeviceError::Auth)
+        ));
+
+        let action = json!({
+            "error": {"code": 16777216, "description": "SESSION_EXPIRED"}
+        });
+        assert!(matches!(
+            classify_action_error(&action, false),
+            Err(DeviceError::Session)
+        ));
+        assert!(matches!(
+            classify_action_error(&action, true),
+            Err(DeviceError::Auth)
+        ));
     }
 
     #[test]

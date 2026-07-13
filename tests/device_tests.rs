@@ -187,21 +187,8 @@ async fn session_timeout_on_hung_server() {
 async fn session_repeated_expiry_returns_session_error() {
     let (addr, stub, _server) = start_stub().await;
     stub.set_value("Device/Info", serde_json::json!({}));
-    // Fail the 1st and 2nd getValue with SESSION_EXPIRED
-    // auth_error_on(1) fails the 1st call; re-auth logs in; retry is the 2nd call
-    // which succeeds because nth=1 only fails the 1st.
-    // To make both fail, we need the stub to always return SESSION_EXPIRED.
-    // We can't set nth to match both 1 and 2 with a single value.
-    // Instead, make the stub fail every getValue by setting nth to 0 (disabled)
-    // and modifying the stub to always fail. But our stub uses nth.
-    // Alternative: set auth_error_on to a very large number, and instead
-    // make the stub return SESSION_EXPIRED for the first 2 calls by checking
-    // count. Actually, let's just set nth=1 and verify the re-auth + retry
-    // succeeds. Then test a failed re-auth separately by having the server
-    // return a non-2xx status on the 2nd login.
-
-    // Test 1: single expiry → re-auth succeeds → retry succeeds
     stub.set_auth_error_on(1);
+
     let creds = make_creds("admin", "secret");
     let session = SessionManager::new(
         http_client(),
@@ -211,9 +198,12 @@ async fn session_repeated_expiry_returns_session_error() {
         test_clock(),
         Duration::from_secs(5),
     );
-    let v = session.get_value("Device/Info").await.unwrap();
-    assert_eq!(v, serde_json::json!({}));
-    // 2 logins: initial + re-auth
+    session.ensure_session().await.unwrap();
+    stub.login_should_fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+
+    let result = session.get_value("Device/Info").await;
+    assert!(matches!(result, Err(DeviceError::Session)));
     assert_eq!(
         stub.login_count.load(std::sync::atomic::Ordering::SeqCst),
         2
@@ -226,11 +216,16 @@ async fn http_device_semaphore_queue_timeout() {
     stub.set_value("Device/Info", serde_json::json!({}));
 
     let creds = make_creds("admin", "secret");
+    let mut registry = prometheus_client::registry::Registry::default();
+    let self_metrics = std::sync::Arc::new(
+        gigahub_exporter::outputs::prometheus::SelfMetrics::new(&mut registry),
+    );
     let device = Arc::new(
         gigahub_exporter::device::http::HttpDeviceClient::new(
             &addr,
             creds,
             test_metrics(),
+            self_metrics,
             test_clock(),
             Duration::from_millis(250),
             1,

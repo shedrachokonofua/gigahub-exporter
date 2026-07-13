@@ -21,9 +21,9 @@ use crate::device::protocol::{self, LoginReply};
 /// Shared metrics handles for the session manager to update.
 #[derive(Clone)]
 pub struct SessionMetrics {
-    pub authenticated: Arc<prometheus_client::metrics::gauge::Gauge>,
-    pub last_auth_timestamp: Arc<prometheus_client::metrics::gauge::Gauge>,
-    pub consecutive_auth_failures: Arc<prometheus_client::metrics::gauge::Gauge>,
+    pub authenticated: prometheus_client::metrics::gauge::Gauge,
+    pub last_auth_timestamp: prometheus_client::metrics::gauge::Gauge,
+    pub consecutive_auth_failures: prometheus_client::metrics::gauge::Gauge,
     pub auth_timestamp: Arc<ArcSwapOption<DateTime<Utc>>>,
 }
 
@@ -68,7 +68,7 @@ impl SessionManager {
             inner: Mutex::new(Inner {
                 state: None,
                 consecutive_auth_failures: 0,
-                next_auth_allowed: std::time::Instant::now(),
+                next_auth_allowed: clock.monotonic(),
                 generation: 0,
             }),
             login_lock: AsyncMutex::new(()),
@@ -103,7 +103,7 @@ impl SessionManager {
             }
             // Check backoff
             if inner.consecutive_auth_failures > 0
-                && std::time::Instant::now() < inner.next_auth_allowed
+                && self.clock.monotonic() < inner.next_auth_allowed
             {
                 return Err(DeviceError::Auth);
             }
@@ -167,7 +167,7 @@ impl SessionManager {
                     generation: inner.generation,
                 });
                 inner.consecutive_auth_failures = 0;
-                inner.next_auth_allowed = std::time::Instant::now();
+                inner.next_auth_allowed = self.clock.monotonic();
 
                 self.metrics.authenticated.set(1);
                 self.metrics.last_auth_timestamp.set(now.timestamp());
@@ -192,9 +192,10 @@ impl SessionManager {
         let n = inner.consecutive_auth_failures;
         // Capped exponential: 1s, 2s, 4s, ... capped 60s, ±20% jitter
         let base = (1u64 << (n - 1).min(6)).min(60);
-        let jitter = (base as f64 * 0.2 * (fastrand::f64() - 0.5)) as i64;
-        let delay = Duration::from_secs((base as i64 + jitter).max(1) as u64);
-        inner.next_auth_allowed = std::time::Instant::now() + delay;
+        let factor = 0.8 + fastrand::f64() * 0.4; // [0.8, 1.2] = ±20%
+        let delay_ms = (base as f64 * factor * 1000.0) as u64;
+        let delay = Duration::from_millis(delay_ms.max(100));
+        inner.next_auth_allowed = self.clock.monotonic() + delay;
 
         self.metrics.authenticated.set(0);
         self.metrics.consecutive_auth_failures.set(n as i64);
@@ -252,24 +253,19 @@ impl SessionManager {
     }
 
     async fn do_get_value(&self, xpath: &'static str) -> (Result<Value, DeviceError>, u64) {
-        let (session_id, cred_hash, request_id, generation) = {
+        let cnonce: u32 = fastrand::u32(..);
+        let (session_id, request_id, cnonce, auth_key, generation) = {
             let mut inner = self.inner.lock();
             let Some(state) = inner.state.as_mut() else {
                 return (Err(DeviceError::Session), inner.generation);
             };
             let rid = state.request_id;
             state.request_id = rid + 1;
-            (
-                state.session_id,
-                state.credential_hash.clone(),
-                rid,
-                state.generation,
-            )
+            let auth_key = protocol::auth_key(&state.credential_hash, rid, &cnonce.to_string());
+            (state.session_id, rid, cnonce, auth_key, state.generation)
         };
 
-        let cnonce: u32 = fastrand::u32(..);
-        let ak = protocol::auth_key(&cred_hash, request_id, &cnonce.to_string());
-        let body = protocol::build_get_value(session_id, request_id, xpath, cnonce, &ak);
+        let body = protocol::build_get_value(session_id, request_id, xpath, cnonce, &auth_key);
         let encoded = format!("req={}", utf8_percent_encode(&body, NON_ALPHANUMERIC));
 
         let body_bytes = tokio::time::timeout(self.request_timeout, async {

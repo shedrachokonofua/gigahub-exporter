@@ -1,7 +1,7 @@
 //! Reqwest-based device client with session manager and semaphore.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use serde_json::Value;
@@ -13,6 +13,7 @@ use crate::config::Credentials;
 use crate::device::DeviceClient;
 use crate::device::DeviceError;
 use crate::device::session::{SessionManager, SessionMetrics};
+use crate::outputs::prometheus::{ErrorClassLabels, SelfMetrics};
 
 /// HTTP device client that owns the authenticated session and enforces
 /// concurrency limits via a semaphore.
@@ -20,13 +21,15 @@ pub struct HttpDeviceClient {
     session: SessionManager,
     semaphore: Semaphore,
     request_timeout: Duration,
+    metrics: Arc<SelfMetrics>,
 }
 
 impl HttpDeviceClient {
     pub fn new(
         address: &str,
         creds: Credentials,
-        metrics: SessionMetrics,
+        session_metrics: SessionMetrics,
+        metrics: Arc<SelfMetrics>,
         clock: Arc<dyn Clock>,
         request_timeout: Duration,
         max_concurrent: usize,
@@ -37,12 +40,20 @@ impl HttpDeviceClient {
             .build()
             .map_err(|e| DeviceError::Http(format!("reqwest builder: {e}")))?;
 
-        let session = SessionManager::new(client, address, creds, metrics, clock, request_timeout);
+        let session = SessionManager::new(
+            client,
+            address,
+            creds,
+            session_metrics,
+            clock,
+            request_timeout,
+        );
 
         Ok(Self {
             session,
             semaphore: Semaphore::new(max_concurrent),
             request_timeout,
+            metrics,
         })
     }
 }
@@ -50,9 +61,11 @@ impl HttpDeviceClient {
 #[async_trait]
 impl DeviceClient for HttpDeviceClient {
     async fn get_value(&self, xpath: &'static str) -> Result<Value, DeviceError> {
+        let started = Instant::now();
+
         // Wrap semaphore acquire + session call in one timeout so saturated
         // callers don't wait forever before the request deadline starts.
-        let result = tokio::time::timeout(self.request_timeout, async {
+        let result = match tokio::time::timeout(self.request_timeout, async {
             let _permit = self
                 .semaphore
                 .acquire()
@@ -61,10 +74,28 @@ impl DeviceClient for HttpDeviceClient {
             self.session.get_value(xpath).await
         })
         .await
-        .map_err(|_| DeviceError::Timeout)?;
+        {
+            Ok(result) => result,
+            Err(_) => Err(DeviceError::Timeout),
+        };
+        let elapsed = started.elapsed();
+        self.metrics.request_duration.observe(elapsed.as_secs_f64());
+
         match &result {
-            Ok(_) => debug!(xpath, "getValue ok"),
-            Err(e) => debug!(xpath, error = ?e, "getValue failed"),
+            Ok(_) => {
+                self.metrics.up.set(1);
+                debug!(xpath, "getValue ok");
+            }
+            Err(error) => {
+                self.metrics.up.set(0);
+                self.metrics
+                    .request_errors
+                    .get_or_create(&ErrorClassLabels {
+                        error_class: error.class().as_str(),
+                    })
+                    .inc();
+                debug!(xpath, error = ?error, "getValue failed");
+            }
         }
 
         result

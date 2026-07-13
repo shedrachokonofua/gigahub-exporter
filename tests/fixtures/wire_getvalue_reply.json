@@ -1,0 +1,35 @@
+{
+  "reply": {
+    "uid": 0,
+    "id": 1,
+    "error": {
+      "code": 16777216,
+      "description": "XMO_REQUEST_NO_ERR"
+    },
+    "actions": [
+      {
+        "uid": 0,
+        "id": 0,
+        "error": {
+          "code": 16777216,
+          "description": "XMO_REQUEST_NO_ERR"
+        },
+        "callbacks": [
+          {
+            "uid": 0,
+            "result": {
+              "id": 0,
+              "nonce": ""
+            },
+            "xpath": "Device/Info",
+            "parameters": {
+              "value": {
+                "ModelName": "5690"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -2,6 +2,7 @@
 #![cfg(any(test, feature = "fixtures"))]
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -13,42 +14,18 @@ use crate::device::DeviceError;
 
 /// A DeviceClient that serves pre-recorded fixture responses keyed by xpath.
 pub struct FixtureClient {
+    root: PathBuf,
     fixtures: Mutex<HashMap<&'static str, Value>>,
     errors: Mutex<HashMap<&'static str, DeviceError>>,
     delays: Mutex<HashMap<&'static str, Duration>>,
 }
 
 impl FixtureClient {
-    /// Create a FixtureClient that loads fixtures from the given directory.
+    /// Create a FixtureClient that serves fixtures from the given directory.
     pub fn from_dir(dir: &std::path::Path) -> Result<Self, DeviceError> {
-        let mut fixtures = HashMap::new();
-        let mapping: &[(&str, &str)] = &[
-            ("Device/DeviceInfo", "device_deviceinfo.json"),
-            ("Device/Optical", "device_optical.json"),
-            ("Device/Optical/G988", "device_optical_g988.json"),
-            ("Device/Ethernet", "device_ethernet.json"),
-            ("Device/Hosts", "device_hosts.json"),
-            ("Device/PPP", "device_ppp.json"),
-            ("Device/IP", "device_ip.json"),
-            ("Device/DNS", "device_dns.json"),
-            ("Device/NAT", "device_nat.json"),
-            ("Device/DHCPv4", "device_dhcpv4.json"),
-        ];
-
-        for (xpath, filename) in mapping {
-            let file_path = dir.join(filename);
-            if file_path.exists() {
-                let content = std::fs::read_to_string(&file_path).map_err(|e| {
-                    DeviceError::Http(format!("read fixture {}: {e}", file_path.display()))
-                })?;
-                let value: Value = serde_json::from_str(&content)
-                    .map_err(|_| DeviceError::Parse("malformed fixture JSON"))?;
-                fixtures.insert(*xpath, value);
-            }
-        }
-
         Ok(Self {
-            fixtures: Mutex::new(fixtures),
+            root: dir.to_path_buf(),
+            fixtures: Mutex::new(HashMap::new()),
             errors: Mutex::new(HashMap::new()),
             delays: Mutex::new(HashMap::new()),
         })
@@ -88,11 +65,27 @@ impl DeviceClient for FixtureClient {
             return Err(e);
         }
 
-        // Clone value out of the lock
-        let val = self.fixtures.lock().get(xpath).cloned();
-        match val {
-            Some(v) => Ok(v),
-            None => Err(DeviceError::Http(format!("fixture missing for {xpath}"))),
+        // In-memory overrides take priority over files on disk.
+        let override_value = self.fixtures.lock().get(xpath).cloned();
+        if let Some(value) = override_value {
+            return Ok(value);
         }
+
+        let slug = xpath.to_lowercase().replace('/', "_");
+        let file_path = self.root.join(format!("{slug}.json"));
+        let content = match std::fs::read_to_string(&file_path) {
+            Ok(content) => content,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(DeviceError::Http(format!("fixture missing for {xpath}")));
+            }
+            Err(error) => {
+                return Err(DeviceError::Http(format!(
+                    "read fixture {}: {error}",
+                    file_path.display()
+                )));
+            }
+        };
+
+        serde_json::from_str(&content).map_err(|_| DeviceError::Parse("malformed fixture JSON"))
     }
 }
