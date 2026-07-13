@@ -1,0 +1,1 @@
+{"Server": {"Pools": [{"Alias": "lan-pool", "Size": 254, "Leases": 3}, {"Alias": "dmz-pool", "Size": 126, "Leases": 1}, {"Alias": "iot-pool", "Size": 62, "Leases": 0}]}}

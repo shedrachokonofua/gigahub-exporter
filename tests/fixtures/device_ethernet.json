@@ -1,0 +1,9 @@
+{
+    "Interfaces": [
+        {"Name": "eth0", "Status": "DORMANT", "Enable": true, "CurrentBitRate": 0, "DuplexMode": "auto", "Diagnostics": {"CableStatus": "no_cable"}, "MACAddress": "aa:bb:cc:dd:ee:00", "Role": "lan", "Statistics": {"BytesSent": 0, "BytesReceived": 0, "PacketsSent": 0, "PacketsReceived": 0, "ErrorsSent": 0, "ErrorsReceived": 0, "DiscardsSent": 0, "DiscardsReceived": 0}},
+        {"Name": "eth1", "Status": "DOWN", "Enable": false, "CurrentBitRate": 0, "DuplexMode": "auto", "Diagnostics": {"CableStatus": "no_cable"}, "MACAddress": "aa:bb:cc:dd:ee:01", "Role": "lan", "Statistics": {"BytesSent": 0, "BytesReceived": 0, "PacketsSent": 0, "PacketsReceived": 0, "ErrorsSent": 0, "ErrorsReceived": 0, "DiscardsSent": 0, "DiscardsReceived": 0}},
+        {"Name": "eth2", "Status": "DOWN", "Enable": false, "CurrentBitRate": 0, "DuplexMode": "auto", "Diagnostics": {"CableStatus": "no_cable"}, "MACAddress": "aa:bb:cc:dd:ee:02", "Role": "lan", "Statistics": {"BytesSent": 0, "BytesReceived": 0, "PacketsSent": 0, "PacketsReceived": 0, "ErrorsSent": 0, "ErrorsReceived": 0, "DiscardsSent": 0, "DiscardsReceived": 0}},
+        {"Name": "eth3", "Status": "DORMANT", "Enable": true, "CurrentBitRate": 0, "DuplexMode": "auto", "Diagnostics": {"CableStatus": "no_cable"}, "MACAddress": "aa:bb:cc:dd:ee:03", "Role": "lan", "Statistics": {"BytesSent": 0, "BytesReceived": 0, "PacketsSent": 0, "PacketsReceived": 0, "ErrorsSent": 0, "ErrorsReceived": 0, "DiscardsSent": 0, "DiscardsReceived": 0}},
+        {"Name": "eth4", "Status": "UP", "Enable": true, "CurrentBitRate": 10000, "DuplexMode": "full", "Diagnostics": {"CableStatus": "ok"}, "MACAddress": "aa:bb:cc:dd:ee:04", "Role": "wan", "Statistics": {"BytesSent": 5000000000, "BytesReceived": 8000000000, "PacketsSent": 5000000, "PacketsReceived": 8000000, "ErrorsSent": 0, "ErrorsReceived": 0, "DiscardsSent": 0, "DiscardsReceived": 0}}
+    ]
+}

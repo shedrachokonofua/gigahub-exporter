@@ -1,0 +1,10 @@
+{
+    "Interfaces": [{
+        "ConnectionStatus": "CONNECTED",
+        "Uptime": 4000000,
+        "LastConnectionError": "ERROR_NONE",
+        "SessionID": 12345,
+        "Username": "bell_user@example.com",
+        "Password": "super_secret_password_123"
+    }]
+}

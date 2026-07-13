@@ -1,0 +1,1 @@
+Hand-authored to REQUIREMENTS.md §8 shapes. Replace with redacted live captures (REQ §8.6 wire fixture task) before M3; field names/nesting are unverified until then.

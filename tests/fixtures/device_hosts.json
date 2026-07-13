@@ -1,0 +1,5 @@
+[
+    {"HostName": "monitoring-stack", "IPAddress": "192.168.2.3", "PhysAddress": "aa:bb:cc:dd:ee:10", "AddressSource": "DHCP", "Active": true, "LeaseTimeRemaining": 86400, "InterfaceType": "Ethernet", "Layer3Interface": "ipv4:br1"},
+    {"HostName": "vyos-router", "IPAddress": "192.168.2.1", "PhysAddress": "aa:bb:cc:dd:ee:11", "AddressSource": "STATIC", "Active": true, "LeaseTimeRemaining": 0, "InterfaceType": "Ethernet", "Layer3Interface": "ipv4:br1"},
+    {"HostName": "laptop-wifi", "IPAddress": "192.168.2.50", "PhysAddress": "aa:bb:cc:dd:ee:12", "AddressSource": "DHCP", "Active": false, "LeaseTimeRemaining": 3600, "InterfaceType": "802.11", "Layer3Interface": "ipv4:wl0"}
+]
