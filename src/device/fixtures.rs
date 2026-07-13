@@ -88,4 +88,8 @@ impl DeviceClient for FixtureClient {
 
         serde_json::from_str(&content).map_err(|_| DeviceError::Parse("malformed fixture JSON"))
     }
+
+    fn requires_tcp_probe(&self) -> bool {
+        false
+    }
 }

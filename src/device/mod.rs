@@ -15,6 +15,13 @@ use crate::error::ErrorClass;
 #[async_trait]
 pub trait DeviceClient: Send + Sync + 'static {
     async fn get_value(&self, xpath: &'static str) -> Result<Value, DeviceError>;
+
+    /// Whether the runtime's device gate should perform its raw TCP reachability
+    /// probe against the configured address before authenticating. The HTTP
+    /// client wants it; the fixture client (which has no real socket) does not.
+    fn requires_tcp_probe(&self) -> bool {
+        true
+    }
 }
 
 #[derive(Debug, Clone, thiserror::Error)]

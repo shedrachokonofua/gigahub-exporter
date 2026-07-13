@@ -20,6 +20,8 @@ fn main() -> ExitCode {
             // draining scrapes, one for collector cycles + supervisor).
             let rt = match tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
+                .max_blocking_threads(2)
+                .thread_name("gigahub-exporter")
                 .enable_all()
                 .build()
             {
@@ -66,14 +68,18 @@ async fn run_exporter(config_path: std::path::PathBuf) -> ExitCode {
         }
     };
 
-    // 2. Init tracing (JSON to stdout; RUST_LOG overrides the info default).
-    tracing_subscriber::fmt()
-        .json()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .init();
+    // 2. Init tracing: pretty, human-readable output on an interactive TTY;
+    //    structured JSON otherwise (systemd/journald). RUST_LOG overrides the
+    //    info default.
+    use std::io::IsTerminal;
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let builder = tracing_subscriber::fmt().with_env_filter(filter);
+    if std::io::stdout().is_terminal() {
+        builder.init();
+    } else {
+        builder.json().init();
+    }
 
     // 3. Clock + credentials.
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);

@@ -259,24 +259,35 @@ async fn device_gate(
 ) {
     let host_port = crate::config::normalize_host_port(&config.device.address, 80);
 
+    let tcp_probe = client.requires_tcp_probe();
     let mut attempts = 0u32;
     loop {
         attempts += 1;
-        let failure = match tokio::time::timeout(
-            Duration::from_secs(2),
-            tokio::net::TcpStream::connect(&host_port),
-        )
-        .await
-        {
-            Ok(Ok(_stream)) => match client.get_value("Device/DeviceInfo").await {
+        // The TCP reachability leg is skipped for clients without a real socket
+        // (the fixture client); the getValue gate below still runs.
+        let probe = if tcp_probe {
+            match tokio::time::timeout(
+                Duration::from_secs(2),
+                tokio::net::TcpStream::connect(&host_port),
+            )
+            .await
+            {
+                Ok(Ok(_stream)) => Ok(()),
+                Ok(Err(error)) => Err(format!("TCP probe failed: {error}")),
+                Err(_) => Err("TCP probe timed out after 2s".to_string()),
+            }
+        } else {
+            Ok(())
+        };
+        let failure = match probe {
+            Ok(()) => match client.get_value("Device/DeviceInfo").await {
                 Ok(_) => {
                     info!(event = "device_gate", attempts, "device authenticated");
                     break;
                 }
                 Err(error) => Some(format!("authentication failed: {error}")),
             },
-            Ok(Err(error)) => Some(format!("TCP probe failed: {error}")),
-            Err(_) => Some("TCP probe timed out after 2s".to_string()),
+            Err(error) => Some(error),
         };
 
         if let Some(error) = failure {
