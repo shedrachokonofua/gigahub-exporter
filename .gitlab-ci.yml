@@ -1,0 +1,60 @@
+# CI for gigahub-exporter. All Rust jobs run inside the pinned nix devShell so
+# the toolchain matches local pre-push exactly. Requires a runner with nix +
+# flakes enabled.
+stages:
+  - lint
+  - test
+  - package
+
+variables:
+  CARGO_TERM_COLOR: "always"
+
+.nix:
+  image: nixos/nix:latest
+  before_script:
+    - nix --version
+    - export NIX_CONFIG="experimental-features = nix-command flakes"
+
+fmt-check:
+  extends: .nix
+  stage: lint
+  script:
+    - nix develop -c cargo fmt --check
+
+clippy:
+  extends: .nix
+  stage: lint
+  script:
+    - nix develop -c cargo clippy --all-targets --all-features -- -D warnings
+
+unit-tests:
+  extends: .nix
+  stage: test
+  script:
+    - nix develop -c cargo test --all-features --lib --bins
+
+integration-tests:
+  extends: .nix
+  stage: test
+  script:
+    - nix develop -c cargo test --tests --features fixtures
+
+dependency-policy:
+  extends: .nix
+  stage: test
+  script:
+    - nix develop -c cargo deny check
+
+nix-package:
+  extends: .nix
+  stage: package
+  script:
+    - nix build .#packages.x86_64-linux.default
+    - ./result/bin/gigahub-exporter --version
+    - mkdir -p dist
+    - cp -L result/bin/gigahub-exporter dist/
+  artifacts:
+    name: "gigahub-exporter-${CI_COMMIT_SHORT_SHA}"
+    paths:
+      - dist/
+    expire_in: 30 days

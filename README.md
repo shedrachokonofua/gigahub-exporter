@@ -1,6 +1,113 @@
-# GigaHub Exporter
+# gigahub-exporter
 
-Prometheus exporter for the Bell GigaHub (Sagemcom F@st 5690) GPON gateway.
+A read-only Prometheus exporter for the Bell GigaHub (Sagemcom F@st 5690) GPON
+gateway.
 
-See [REQUIREMENTS.md](REQUIREMENTS.md) for the full product specification and
-[docs/metrics.md](docs/metrics.md) for the exported metric contract.
+Unlike `vyos-exporter`, which runs on the router scraping local sources,
+`gigahub-exporter` runs on the Aether `monitoring-stack` VM and scrapes the
+GigaHub **remotely** over HTTP, authenticating with the device's SHA-512
+challenge/response session protocol. It turns GigaHub optical health, GPON
+registration, Ethernet handoff status, device health, and host presence into
+Prometheus metrics served at `/metrics`.
+
+The initial release focuses on Prometheus metrics; structured observation
+delivery (NDJSON/OTel) is a future addition. Domain parsers already capture
+identity fields into typed snapshots so an observation layer can be added
+without reworking the collectors.
+
+## Build
+
+```bash
+# From source (the Nix shell provides rustc, cargo, clippy, rustfmt, cargo-deny)
+nix develop
+cargo build --release
+
+# Or via Nix (reproducible, pinned)
+nix build .#packages.x86_64-linux.default
+```
+
+The `nix-package` CI job builds this reproducible package and retains the binary
+as a 30-day artifact. Aether pins the package version for deployment.
+
+## Run
+
+```bash
+gigahub-exporter --config /etc/gigahub-exporter/config.toml
+```
+
+The exporter loads and validates config, binds the configured HTTP listener,
+acquires a process lock under `state_directory`, runs a device gate (one
+`logIn` + `getValue`, retried with visible STATUS updates while the device is
+unreachable), then spawns all enabled collectors on their own schedules.
+`/readyz` flips to 200 once the gate succeeds; `/healthz` is always 200. Logs
+are pretty on a TTY and JSON otherwise (journald).
+
+## Check (preflight)
+
+```bash
+gigahub-exporter check --config /etc/gigahub-exporter/config.toml
+```
+
+Runs read-only checks in order: `config`, `credentials`, `device-reachable`
+(TCP), `https-probe` (info only), `authentication` (one `logIn`),
+`xpath-<collector>` (one `getValue` + parse per enabled collector, results
+discarded), and `calibration` (optical sanity gate). It contacts the device
+only via `logIn` + `getValue`; it never mutates device state, starts the
+listener, begins collection cycles, acquires the lock, or persists state.
+Prints one `ok:`/`FAIL:`/`info:` line per check; exit 0 iff no `FAIL`.
+
+## Endpoints
+
+| Path | Description |
+|------|-------------|
+| `/metrics` | OpenMetrics text (all `gigahub_*` families) |
+| `/healthz` | Liveness (always 200) |
+| `/readyz` | Readiness (200 after the device gate, 503 during shutdown) |
+| `/` | Name + build version + git revision |
+
+## Configuration
+
+See [`examples/gigahub-exporter.toml`](examples/gigahub-exporter.toml) for a
+complete annotated config. Credentials are read from files (deliver via
+SOPS/OpenBao on Aether) and are never logged or exported.
+
+## Documentation
+
+- [Metric contract](docs/metrics.md) — every `gigahub_*` name, type, labels,
+  source XPath, calibration divisor, and absence semantics.
+
+## Collectors
+
+| Collector | Source XPath | Metrics |
+|-----------|--------------|---------|
+| device_info | `Device/DeviceInfo` | identity info, uptime, reboots, crashes, memory |
+| optical | `Device/Optical` | rx/tx power, temperature, voltage, bias, alarm, stats, GEM/T-CONT |
+| gpon | `Device/Optical/G988` | registration state, ONU mode |
+| ethernet | `Device/Ethernet` | per-interface status, speed, duplex, cable, handoff, stats |
+| hosts | `Device/Hosts` | host counts by source and interface type |
+| selfview | `Device/{PPP,IP,DNS,NAT,DHCPv4}` | PPP session, IP interfaces, DNS, NAT, DHCP pools |
+
+Optical calibration divides device milli-units by 1000. Device-reported optical
+thresholds and OLT identity labels are intentionally NOT exported (see
+[docs/metrics.md](docs/metrics.md)). PPP credentials reported by the device are
+never captured or exported.
+
+## Fixtures
+
+Collector parsing is developed against hand-authored fixtures under
+`tests/fixtures/`, matching documented Sagemcom F@st 5690 response shapes.
+Building with `--features fixtures` and setting
+`GIGAHUB_EXPORTER_FIXTURES_DIR` swaps in a fixture-backed device client for dev
+smoke testing (never enabled in release artifacts). Replace fixtures with
+sanitized captures from a real device before relying on the values.
+
+## Live-device validation
+
+The exporter is developed without a live GigaHub. On-device validation (the
+auth hash chain against real firmware, the `unverified` calibration fields, and
+probe-to-ship expansion endpoints) is an Aether-side deployment task; see
+`REQUIREMENTS.md` §Verification.
+
+## License
+
+MIT OR Apache-2.0
