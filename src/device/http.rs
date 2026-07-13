@@ -56,6 +56,25 @@ impl HttpDeviceClient {
             metrics,
         })
     }
+
+    /// Performs one login round-trip against the device without issuing a
+    /// `getValue`. Used by the `check` preflight so authentication is verified
+    /// as its own step, distinct from the per-collector XPath reads.
+    pub async fn authenticate(&self) -> Result<(), DeviceError> {
+        match tokio::time::timeout(self.request_timeout, async {
+            let _permit = self
+                .semaphore
+                .acquire()
+                .await
+                .map_err(|_| DeviceError::Http("semaphore closed".to_string()))?;
+            self.session.ensure_session().await
+        })
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => Err(DeviceError::Timeout),
+        }
+    }
 }
 
 #[async_trait]

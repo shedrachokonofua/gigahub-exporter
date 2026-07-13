@@ -211,6 +211,93 @@ async fn session_repeated_expiry_returns_session_error() {
 }
 
 #[tokio::test]
+async fn session_persistent_expiry_clears_auth_timestamp() {
+    use gigahub_exporter::device::session::SessionMetrics;
+    use prometheus_client::metrics::gauge::Gauge;
+
+    let (addr, stub, _server) = start_stub().await;
+    stub.set_value("Device/Info", serde_json::json!({}));
+    stub.set_auth_error_on(1);
+
+    let authenticated = Gauge::default();
+    let auth_timestamp = Arc::new(arc_swap::ArcSwapOption::empty());
+    let metrics = SessionMetrics {
+        authenticated: authenticated.clone(),
+        last_auth_timestamp: Gauge::default(),
+        consecutive_auth_failures: Gauge::default(),
+        auth_timestamp: auth_timestamp.clone(),
+    };
+
+    let creds = make_creds("admin", "secret");
+    let session = SessionManager::new(
+        http_client(),
+        &addr,
+        creds,
+        metrics,
+        test_clock(),
+        Duration::from_secs(5),
+    );
+
+    // Successful login populates the session-age timestamp.
+    session.ensure_session().await.unwrap();
+    assert!(auth_timestamp.load_full().is_some());
+    assert_eq!(authenticated.get(), 1);
+
+    // Persistent expiry: first getValue expires, re-auth fails permanently.
+    stub.login_should_fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let result = session.get_value("Device/Info").await;
+    assert!(matches!(result, Err(DeviceError::Session)));
+
+    // Session age must not linger once unauthenticated.
+    assert!(auth_timestamp.load_full().is_none());
+    assert_eq!(authenticated.get(), 0);
+}
+
+#[tokio::test]
+async fn session_retry_expiry_after_successful_reauth_clears_state() {
+    use gigahub_exporter::device::session::SessionMetrics;
+    use prometheus_client::metrics::gauge::Gauge;
+    use std::sync::atomic::Ordering;
+
+    let (addr, stub, _server) = start_stub().await;
+    stub.set_value("Device/Info", serde_json::json!({}));
+
+    let authenticated = Gauge::default();
+    let auth_timestamp = Arc::new(arc_swap::ArcSwapOption::empty());
+    let metrics = SessionMetrics {
+        authenticated: authenticated.clone(),
+        last_auth_timestamp: Gauge::default(),
+        consecutive_auth_failures: Gauge::default(),
+        auth_timestamp: auth_timestamp.clone(),
+    };
+
+    let creds = make_creds("admin", "secret");
+    let session = SessionManager::new(
+        http_client(),
+        &addr,
+        creds,
+        metrics,
+        test_clock(),
+        Duration::from_secs(5),
+    );
+
+    // Initial login succeeds and populates the timestamp.
+    session.ensure_session().await.unwrap();
+    assert!(auth_timestamp.load_full().is_some());
+
+    // Every getValue now expires, but re-login still succeeds. The first get
+    // expires, re-auth succeeds (login_count -> 2), retry get expires again:
+    // the retry generation must be invalidated so no stale session lingers.
+    stub.getvalue_error_all.store(true, Ordering::SeqCst);
+    let result = session.get_value("Device/Info").await;
+    assert!(matches!(result, Err(DeviceError::Session)));
+    assert_eq!(stub.login_count.load(Ordering::SeqCst), 2);
+    assert!(auth_timestamp.load_full().is_none());
+    assert_eq!(authenticated.get(), 0);
+}
+
+#[tokio::test]
 async fn http_device_semaphore_queue_timeout() {
     let (addr, stub, _server) = start_stub().await;
     stub.set_value("Device/Info", serde_json::json!({}));

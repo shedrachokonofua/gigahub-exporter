@@ -5,6 +5,7 @@ use std::sync::atomic::AtomicUsize;
 use std::time::Instant;
 
 use arc_swap::ArcSwapOption;
+use prometheus_client::encoding::DescriptorEncoder;
 use prometheus_client::encoding::EncodeLabelSet;
 use prometheus_client::encoding::text::encode;
 use prometheus_client::metrics::counter::Counter;
@@ -169,9 +170,20 @@ impl SelfMetrics {
     }
 }
 
+/// Trait to erase type T of CachedSnapshot<T> for measuring cache ages generically.
+pub trait AgeProvider: Send + Sync {
+    fn age(&self, now: Instant) -> Option<std::time::Duration>;
+}
+
 /// A cached snapshot with a timestamp, served lock-free via ArcSwap.
 pub struct CachedSnapshot<T> {
     inner: ArcSwapOption<(Instant, T)>,
+}
+
+impl<T: Send + Sync + 'static> AgeProvider for CachedSnapshot<T> {
+    fn age(&self, now: Instant) -> Option<std::time::Duration> {
+        self.age_at(now)
+    }
 }
 
 impl<T> CachedSnapshot<T> {
@@ -185,14 +197,22 @@ impl<T> CachedSnapshot<T> {
         self.inner.store(Some(Arc::new((Instant::now(), value))));
     }
 
+    pub fn store_at(&self, instant: Instant, value: T) {
+        self.inner.store(Some(Arc::new((instant, value))));
+    }
+
     pub fn load_full(&self) -> Option<Arc<(Instant, T)>> {
         self.inner.load_full()
     }
 
     pub fn age(&self) -> Option<std::time::Duration> {
+        self.age_at(Instant::now())
+    }
+
+    pub fn age_at(&self, now: Instant) -> Option<std::time::Duration> {
         self.inner
             .load_full()
-            .map(|snap| Instant::now().duration_since(snap.0))
+            .map(|snap| now.duration_since(snap.0))
     }
 }
 
@@ -211,3 +231,121 @@ pub fn render(registry: &Registry, size_hint: &AtomicUsize) -> String {
 }
 
 pub const CONTENT_TYPE: &str = "application/openmetrics-text; version=1.0.0; charset=utf-8";
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+pub struct CacheAgeLabels {
+    pub collector: &'static str,
+}
+
+pub struct CacheAgeCollector {
+    session_age_timestamp: Arc<ArcSwapOption<chrono::DateTime<chrono::Utc>>>,
+    collectors: Vec<(&'static str, Arc<dyn AgeProvider>)>,
+    clock: Arc<dyn crate::clock::Clock>,
+}
+
+impl CacheAgeCollector {
+    pub fn new(
+        session_age_timestamp: Arc<ArcSwapOption<chrono::DateTime<chrono::Utc>>>,
+        collectors: Vec<(&'static str, Arc<dyn AgeProvider>)>,
+        clock: Arc<dyn crate::clock::Clock>,
+    ) -> Self {
+        Self {
+            session_age_timestamp,
+            collectors,
+            clock,
+        }
+    }
+}
+
+impl std::fmt::Debug for CacheAgeCollector {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CacheAgeCollector")
+            .field("collectors", &self.collectors.len())
+            .finish()
+    }
+}
+
+impl prometheus_client::collector::Collector for CacheAgeCollector {
+    fn encode(&self, mut encoder: DescriptorEncoder<'_>) -> Result<(), std::fmt::Error> {
+        if let Some(auth_time) = self.session_age_timestamp.load_full() {
+            let elapsed = self
+                .clock
+                .now()
+                .signed_duration_since(*auth_time)
+                .num_seconds();
+            if elapsed >= 0 {
+                let mut metric = encoder.encode_descriptor(
+                    "gigahub_exporter_session_age_seconds",
+                    "Time in seconds since session was authenticated",
+                    None,
+                    prometheus_client::metrics::MetricType::Gauge,
+                )?;
+                metric.encode_gauge(&(elapsed as f64))?;
+            }
+        }
+
+        if !self.collectors.is_empty() {
+            let mut metric = encoder.encode_descriptor(
+                "gigahub_exporter_collector_cache_age_seconds",
+                "Time in seconds since collector cache was successfully updated",
+                None,
+                prometheus_client::metrics::MetricType::Gauge,
+            )?;
+            let mono = self.clock.monotonic();
+            for (name, provider) in &self.collectors {
+                if let Some(age) = provider.age(mono) {
+                    let labels = CacheAgeLabels { collector: name };
+                    let mut family = metric.encode_family(&labels)?;
+                    family.encode_gauge(&age.as_secs_f64())?;
+                }
+            }
+        }
+
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use crate::clock::{Clock, FakeClock};
+    use std::time::Duration;
+
+    #[test]
+    fn cache_age_and_session_age_render_with_injected_clock() {
+        let clock = Arc::new(FakeClock::new());
+        let snap: Arc<CachedSnapshot<u32>> = Arc::new(CachedSnapshot::new());
+        let session_age = Arc::new(ArcSwapOption::empty());
+
+        // Empty cache + no session => neither sample appears.
+        let mut registry = Registry::default();
+        registry.register_collector(Box::new(CacheAgeCollector::new(
+            session_age.clone(),
+            vec![("device_info", snap.clone())],
+            clock.clone() as Arc<dyn Clock>,
+        )));
+        let mut encoded = String::new();
+        encode(&mut encoded, &registry).unwrap();
+        assert!(!encoded.contains("gigahub_exporter_collector_cache_age_seconds{"));
+        assert!(!encoded.contains("gigahub_exporter_session_age_seconds "));
+
+        // Authenticate and cache a snapshot, then advance 10s.
+        session_age.store(Some(Arc::new(clock.now())));
+        snap.store_at(clock.monotonic(), 7);
+        clock.advance(Duration::from_secs(10));
+
+        let mut registry = Registry::default();
+        registry.register_collector(Box::new(CacheAgeCollector::new(
+            session_age,
+            vec![("device_info", snap)],
+            clock as Arc<dyn Clock>,
+        )));
+        let mut encoded = String::new();
+        encode(&mut encoded, &registry).unwrap();
+        assert!(encoded.contains("gigahub_exporter_session_age_seconds 10.0"));
+        assert!(encoded.contains(
+            "gigahub_exporter_collector_cache_age_seconds{collector=\"device_info\"} 10.0"
+        ));
+    }
+}

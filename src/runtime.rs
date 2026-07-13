@@ -257,22 +257,7 @@ async fn device_gate(
     client: &Arc<dyn crate::device::DeviceClient>,
     _clock: &Arc<dyn Clock>,
 ) {
-    let addr = &config.device.address;
-    let host_port = if addr.starts_with('[') {
-        // Bracketed IPv6: [::1] or [::1]:80
-        if addr
-            .rsplit_once(']')
-            .is_some_and(|(_, suffix)| suffix.starts_with(':'))
-        {
-            addr.to_string()
-        } else {
-            format!("{addr}:80")
-        }
-    } else if addr.contains(':') {
-        addr.to_string()
-    } else {
-        format!("{addr}:80")
-    };
+    let host_port = crate::config::normalize_host_port(&config.device.address, 80);
 
     let mut attempts = 0u32;
     loop {

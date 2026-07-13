@@ -376,6 +376,27 @@ pub fn load_credentials(auth: &AuthConfig) -> Result<Credentials, ConfigError> {
     Ok(Credentials { username, password })
 }
 
+/// Normalizes a device address into a `host:port` string, applying
+/// `default_port` when the address carries no explicit port. Handles
+/// bracketed IPv6 literals (`[::1]` / `[::1]:443`).
+#[must_use]
+pub fn normalize_host_port(addr: &str, default_port: u16) -> String {
+    if addr.starts_with('[') {
+        if addr
+            .rsplit_once(']')
+            .is_some_and(|(_, suffix)| suffix.starts_with(':'))
+        {
+            addr.to_string()
+        } else {
+            format!("{addr}:{default_port}")
+        }
+    } else if addr.contains(':') {
+        addr.to_string()
+    } else {
+        format!("{addr}:{default_port}")
+    }
+}
+
 fn read_cred_file(path: &Path, label: &str) -> Result<String, ConfigError> {
     let content = fs::read_to_string(path).map_err(|e| ConfigError {
         errors: vec![format!("cannot read {label} file {}: {e}", path.display())],

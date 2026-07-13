@@ -21,6 +21,7 @@ pub struct StubDevice {
     pub cnonces: Mutex<Vec<u32>>,
     pub get_value_responses: Mutex<HashMap<&'static str, Value>>,
     pub auth_error_on_nth: AtomicU32, // 0 = disabled; N = fail Nth getValue with SESSION
+    pub getvalue_error_all: AtomicBool, // fail every getValue with SESSION_EXPIRED
     pub get_value_count: AtomicU64,
     pub session_id: i64,
     pub server_nonce: String,
@@ -36,6 +37,7 @@ impl StubDevice {
             cnonces: Mutex::new(Vec::new()),
             get_value_responses: Mutex::new(HashMap::new()),
             auth_error_on_nth: AtomicU32::new(0),
+            getvalue_error_all: AtomicBool::new(false),
             get_value_count: AtomicU64::new(0),
             session_id: 42,
             server_nonce: "test_nonce".to_string(),
@@ -117,7 +119,8 @@ impl StubDevice {
 
                 // Check for injected auth error
                 let nth = self.auth_error_on_nth.load(Ordering::SeqCst);
-                if nth > 0 && count == nth as u64 {
+                let all_fail = self.getvalue_error_all.load(Ordering::SeqCst);
+                if all_fail || (nth > 0 && count == nth as u64) {
                     return json!({
                         "reply": {
                             "uid": 0, "id": req["id"],

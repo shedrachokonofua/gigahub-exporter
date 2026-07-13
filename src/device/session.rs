@@ -199,12 +199,35 @@ impl SessionManager {
 
         self.metrics.authenticated.set(0);
         self.metrics.consecutive_auth_failures.set(n as i64);
+        self.metrics.auth_timestamp.store(None);
 
         error!(
             event = "auth_failure",
             consecutive_failures = n,
             "authentication failed"
         );
+    }
+
+    /// Drops the session state if it still matches `generation`, clearing the
+    /// authenticated gauge and session-age timestamp. Returns whether it
+    /// cleared. Idempotent under races: a stale generation is a no-op.
+    fn invalidate_generation(&self, generation: u64) -> bool {
+        let mut inner = self.inner.lock();
+        if inner
+            .state
+            .as_ref()
+            .is_some_and(|s| s.generation == generation)
+        {
+            inner.state = None;
+            // Clear metrics under the same lock that do_login uses to publish
+            // them, so a concurrent successful re-auth cannot be clobbered by a
+            // stale invalidation.
+            self.metrics.authenticated.set(0);
+            self.metrics.auth_timestamp.store(None);
+            true
+        } else {
+            false
+        }
     }
 
     /// Perform a getValue call with transparent re-auth on session errors.
@@ -215,23 +238,8 @@ impl SessionManager {
         let (result, session_gen) = self.do_get_value(xpath).await;
 
         if matches!(result, Err(DeviceError::Session)) {
-            // Only clear state if this generation is still current
-            let was_cleared = {
-                let mut inner = self.inner.lock();
-                if inner
-                    .state
-                    .as_ref()
-                    .is_some_and(|s| s.generation == session_gen)
-                {
-                    inner.state = None;
-                    true
-                } else {
-                    false
-                }
-            };
-
-            if was_cleared {
-                self.metrics.authenticated.set(0);
+            // Only clear state if this generation is still current.
+            if self.invalidate_generation(session_gen) {
                 warn!(event = "session_expired", "re-authenticating");
             }
 
@@ -242,10 +250,15 @@ impl SessionManager {
                 return Err(DeviceError::Session);
             }
 
-            // Retry the getValue once; all retry errors → Session
+            // Retry the getValue once; all retry errors → Session. Invalidate the
+            // retry generation so a persistent failure never leaves a stale
+            // "authenticated" session behind.
             return match self.do_get_value(xpath).await {
                 (Ok(v), _) => Ok(v),
-                (Err(_), _) => Err(DeviceError::Session),
+                (Err(_), retry_gen) => {
+                    self.invalidate_generation(retry_gen);
+                    Err(DeviceError::Session)
+                }
             };
         }
 
