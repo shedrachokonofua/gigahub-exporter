@@ -1,0 +1,1 @@
+//! Optical interface collector.

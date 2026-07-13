@@ -1,0 +1,1 @@
+//! Ethernet interface collector.
