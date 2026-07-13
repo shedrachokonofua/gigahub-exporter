@@ -1,0 +1,80 @@
+# gigahub-exporter — example configuration
+#
+# Copy to /etc/gigahub-exporter/config.toml (or pass --config <path>) and edit.
+# Durations use humantime syntax ("30s", "5m", "2m"). All commented values show
+# the built-in default; uncomment only to override.
+
+[server]
+# Address the Prometheus /metrics endpoint listens on. The exporter runs on the
+# Aether monitoring-stack VM and is scraped over the rack segment.
+# listen = "127.0.0.1:9343"
+
+# Grace period for in-flight collector cycles and the HTTP drain on shutdown.
+# shutdown_timeout = "15s"
+
+# Directory for runtime state (process lock, etc). Created 0700 if missing.
+# REQUIRED — no default.
+state_directory = "/var/lib/gigahub-exporter"
+
+[device]
+# GigaHub address. Host or host:port; bracket IPv6 literals ("[fd00::1]:80").
+# Defaults to port 80 when no port is given.
+address = "192.168.2.1"
+
+# Per-request timeout for a single getValue/logIn round-trip.
+# request_timeout = "15s"
+
+# Maximum concurrent in-flight device requests (the GigaHub is single-homed;
+# keep this low).
+# max_concurrent_requests = 1
+
+[auth]
+# SHA-512 challenge/response session auth (Sagemcom F@st 5690).
+method = "sha512"
+# Files containing the admin username and password. Read once at startup; the
+# values are never logged or exported. Deliver via SOPS/OpenBao on Aether.
+username_file = "/run/secrets/gigahub-username"
+password_file = "/run/secrets/gigahub-password"
+
+# --- Collectors -------------------------------------------------------------
+# Each collector may be disabled and has an independent scrape interval and a
+# per-request timeout. interval must be >= 5s. A collector's timeout defaults to
+# min(interval, 30s) and must be >= device.request_timeout.
+
+[collectors.device_info]
+# Model, firmware, uptime, reboot/crash counters, memory. XPath Device/DeviceInfo.
+enabled = true
+# interval = "30s"
+
+[collectors.optical]
+# SFP optical health: rx/tx power, temperature, voltage, bias, alarms, GEM/T-CONT
+# stats. XPath Device/Optical. Device-reported thresholds are intentionally NOT
+# exported (REQ §9.6).
+enabled = true
+# interval = "30s"
+
+[collectors.gpon]
+# GPON registration state + OLT/ONU identity. XPath Device/Optical/G988. OLT
+# identity is captured but not label-exported pending the observation layer.
+enabled = true
+# interval = "5m"
+
+[collectors.ethernet]
+# Ethernet handoff status per interface. XPath Device/Ethernet.
+enabled = true
+# interval = "30s"
+# The interface facing the VyOS router; a warning is logged once if absent.
+handoff_interface = "eth4"
+
+[collectors.hosts]
+# Host presence on the GigaHub-side segment. XPath Device/Hosts.
+enabled = true
+# interval = "5m"
+
+[collectors.selfview]
+# Bell-side WAN cross-check: PPP session, IP interfaces, DNS, NAT, DHCP pools.
+# XPaths Device/{PPP,IP,DNS,NAT,DHCPv4}. On by default (REQ §9.10). PPP
+# credentials reported by the device are never captured or exported.
+# The 2m interval / 90s default timeout balance freshness against five reads.
+enabled = true
+# interval = "2m"

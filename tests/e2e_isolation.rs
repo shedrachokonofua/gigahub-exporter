@@ -64,27 +64,28 @@ async fn e2e_isolation_optical_failure_leaves_others_served() {
     // Ethernet + gpon still serve their series despite optical failing. Wait for
     // each independently (collectors start with jitter).
     wait_for(addr, "gigahub_gpon_operational 1").await;
-    let metrics = wait_for(
+    wait_for(
         addr,
         "gigahub_ethernet_status{interface=\"eth4\",state=\"up\"} 1",
     )
     .await;
 
-    // Optical never succeeded => no optical domain series at all.
-    assert!(
-        !metrics.contains("gigahub_optical_rx_power_dbm"),
-        "optical must be absent: {metrics}"
-    );
-
-    // The failure is observable as a timeout-classed run.
+    // Wait until optical's failure has actually been observed (a timeout-classed
+    // run recorded) — only then is its absence meaningful rather than a race.
     let metrics = wait_for(
         addr,
         "gigahub_exporter_collector_runs_total{collector=\"optical\",result=\"timeout\"}",
     )
     .await;
-    assert!(metrics.contains(
-        "gigahub_exporter_collector_runs_total{collector=\"optical\",result=\"timeout\"}"
-    ));
+
+    // Optical never succeeded => no optical domain series at all (REQ §9.3).
+    assert!(
+        !metrics.contains("gigahub_optical_rx_power_dbm"),
+        "optical must be absent after a failed run: {metrics}"
+    );
+    // Siblings remain served in the same scrape.
+    assert!(metrics.contains("gigahub_gpon_operational 1"));
+    assert!(metrics.contains("gigahub_ethernet_status{interface=\"eth4\",state=\"up\"} 1"));
 
     rt.handle.shutdown();
     rt.handle.wait().await;

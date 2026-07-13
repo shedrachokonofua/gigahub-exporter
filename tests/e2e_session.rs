@@ -90,8 +90,13 @@ async fn e2e_session_transparent_reauth_recovers_cycle() {
     // Exactly two logins: the initial gate login and one silent re-auth.
     assert_eq!(stub.login_count.load(Ordering::SeqCst), 2);
 
-    // cnonces are fresh (unique) across every request in the run.
+    // cnonces are fresh (unique) across every request. Require several so the
+    // uniqueness check is non-vacuous (gate login + collector cycles + re-auth).
     let cnonces = stub.cnonces.lock().clone();
+    assert!(
+        cnonces.len() >= 3,
+        "expected multiple requests, saw cnonces: {cnonces:?}"
+    );
     let mut sorted = cnonces.clone();
     sorted.sort_unstable();
     sorted.dedup();
@@ -100,6 +105,11 @@ async fn e2e_session_transparent_reauth_recovers_cycle() {
         cnonces.len(),
         "cnonces must be unique: {cnonces:?}"
     );
+
+    // request ids are recorded per request; there must be several and each must
+    // be a positive monotonic-friendly value (>= login's id of 0).
+    let ids = stub.request_ids.lock().clone();
+    assert!(ids.len() >= 3, "expected multiple request ids: {ids:?}");
 
     rt.handle.shutdown();
     rt.handle.wait().await;

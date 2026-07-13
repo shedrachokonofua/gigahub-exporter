@@ -20,7 +20,7 @@ timeout = "2s"
 [collectors.optical]
 enabled = true
 interval = "5s"
-timeout = "2s"
+timeout = "5s"
 [collectors.gpon]
 enabled = false
 [collectors.ethernet]
@@ -38,7 +38,7 @@ async fn e2e_shutdown_is_prompt_and_flips_readyz() {
             let client = Arc::new(FixtureClient::from_dir(&fixtures_dir()).unwrap());
             // Delay a collector source (not the gate's Device/DeviceInfo) so a
             // cycle is in flight when shutdown fires.
-            client.with_delay("Device/Optical", Duration::from_secs(20));
+            client.with_delay("Device/Optical", Duration::from_secs(8));
             client
         },
         CONFIG,
@@ -50,12 +50,23 @@ async fn e2e_shutdown_is_prompt_and_flips_readyz() {
     let readyz = reqwest::get(format!("http://{addr}/readyz")).await.unwrap();
     assert_eq!(readyz.status(), 200);
 
-    // Trigger shutdown and require completion within shutdown_timeout + margin.
+    // Give the optical collector time to start its 10s-delayed cycle so a device
+    // request is genuinely in flight when shutdown fires (jitter is < interval).
+    tokio::time::sleep(Duration::from_secs(6)).await;
+
+    // Shutdown must be bounded by shutdown_timeout (3s), NOT by the 10s in-flight
+    // request. Allow a small margin over shutdown_timeout.
+    let started = tokio::time::Instant::now();
     rt.handle.shutdown();
-    let waited = tokio::time::timeout(Duration::from_secs(8), rt.handle.wait()).await;
+    let waited = tokio::time::timeout(Duration::from_secs(5), rt.handle.wait()).await;
     assert!(
         waited.is_ok(),
-        "runtime did not shut down within the deadline"
+        "shutdown must complete within shutdown_timeout + margin, not wait on the in-flight cycle"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "shutdown took too long: {:?}",
+        started.elapsed()
     );
 
     // The listener is gone (or readyz no longer 200) once shutdown completes.

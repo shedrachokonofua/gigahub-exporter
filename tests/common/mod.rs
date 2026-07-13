@@ -338,12 +338,13 @@ password_file = "{p}"
 /// Polls /readyz until 200 or times out.
 pub async fn wait_for_ready(addr: std::net::SocketAddr) {
     let url = format!("http://{addr}/readyz");
-    for _ in 0..100 {
+    for _ in 0..200 {
         if reqwest::get(&url).await.is_ok_and(|r| r.status() == 200) {
             return;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    panic!("runtime never became ready (/readyz != 200) within 10s");
 }
 
 /// Fetches /metrics text.

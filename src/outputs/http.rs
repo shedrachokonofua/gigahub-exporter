@@ -29,9 +29,15 @@ pub fn router(state: HttpState) -> Router {
 }
 
 async fn index() -> Html<&'static str> {
-    Html(
-        "<html><body><h1>gigahub-exporter</h1><ul><li><a href=\"/metrics\">/metrics</a></li><li><a href=\"/healthz\">/healthz</a></li><li><a href=\"/readyz\">/readyz</a></li></ul></body></html>",
-    )
+    Html(concat!(
+        "<html><body><h1>gigahub-exporter</h1><p>version ",
+        env!("GIGAHUB_EXPORTER_BUILD_VERSION"),
+        " (",
+        env!("GIGAHUB_EXPORTER_GIT_REV"),
+        ")</p><ul><li><a href=\"/metrics\">/metrics</a></li>",
+        "<li><a href=\"/healthz\">/healthz</a></li>",
+        "<li><a href=\"/readyz\">/readyz</a></li></ul></body></html>",
+    ))
 }
 
 async fn metrics(State(state): State<HttpState>) -> Response {

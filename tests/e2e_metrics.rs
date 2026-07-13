@@ -78,6 +78,10 @@ async fn e2e_metrics_serves_all_collector_series() {
         .await
         .unwrap();
     assert!(root.contains("gigahub-exporter"), "root: {root}");
+    assert!(
+        root.contains(env!("GIGAHUB_EXPORTER_BUILD_VERSION")),
+        "root must show the build version: {root}"
+    );
 
     // Wait for each collector's series to appear (collectors run independently
     // with jittered start), asserting exact values end to end.
@@ -96,10 +100,18 @@ async fn e2e_metrics_serves_all_collector_series() {
     )
     .await;
 
-    // Self-metrics surface (§12.2).
-    assert!(metrics.contains("gigahub_exporter_build_info"));
-    assert!(metrics.contains("gigahub_exporter_collector_runs_total"));
-    assert!(metrics.contains("gigahub_exporter_up"));
+    // Self-metrics surface (§12.2): build info, health, session + collector
+    // observability families all present.
+    for m in [
+        "gigahub_exporter_build_info",
+        "gigahub_exporter_up",
+        "gigahub_exporter_session_authenticated",
+        "gigahub_exporter_collector_runs_total",
+        "gigahub_exporter_collector_duration",
+        "gigahub_exporter_collector_last_success_timestamp_seconds",
+    ] {
+        assert!(metrics.contains(m), "missing self-metric {m}");
+    }
 
     rt.handle.shutdown();
     rt.handle.wait().await;
