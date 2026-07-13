@@ -306,6 +306,8 @@ struct RawConfig {
 /// Resolve raw config into final config, computing timeout defaults.
 fn resolve(raw: RawConfig) -> Config {
     let c = raw.collectors;
+    let d30 = Duration::from_secs(30);
+    let d90 = Duration::from_secs(90);
     Config {
         server: raw.server,
         device: raw.device,
@@ -315,32 +317,52 @@ fn resolve(raw: RawConfig) -> Config {
                 c.device_info.enabled,
                 c.device_info.interval,
                 c.device_info.timeout,
+                d30,
             ),
-            optical: resolve_entry(c.optical.enabled, c.optical.interval, c.optical.timeout),
-            gpon: resolve_entry(c.gpon.enabled, c.gpon.interval, c.gpon.timeout),
-            hosts: resolve_entry(c.hosts.enabled, c.hosts.interval, c.hosts.timeout),
+            optical: resolve_entry(
+                c.optical.enabled,
+                c.optical.interval,
+                c.optical.timeout,
+                d30,
+            ),
+            gpon: resolve_entry(c.gpon.enabled, c.gpon.interval, c.gpon.timeout, d30),
+            hosts: resolve_entry(c.hosts.enabled, c.hosts.interval, c.hosts.timeout, d30),
             ethernet: EthernetCollectorEntry {
                 enabled: c.ethernet.enabled,
                 interval: c.ethernet.interval,
-                timeout: resolve_timeout(c.ethernet.interval, c.ethernet.timeout),
+                timeout: resolve_timeout(c.ethernet.interval, c.ethernet.timeout, d30),
                 handoff_interface: c.ethernet.handoff_interface,
             },
-            selfview: resolve_entry(c.selfview.enabled, c.selfview.interval, c.selfview.timeout),
+            selfview: resolve_entry(
+                c.selfview.enabled,
+                c.selfview.interval,
+                c.selfview.timeout,
+                d90,
+            ),
         },
     }
 }
 
-fn resolve_entry(enabled: bool, interval: Duration, timeout: Option<Duration>) -> CollectorEntry {
+fn resolve_entry(
+    enabled: bool,
+    interval: Duration,
+    timeout: Option<Duration>,
+    default_timeout: Duration,
+) -> CollectorEntry {
     CollectorEntry {
         enabled,
         interval,
-        timeout: resolve_timeout(interval, timeout),
+        timeout: resolve_timeout(interval, timeout, default_timeout),
     }
 }
 
-/// Default timeout = min(interval, 30s) when not explicitly set.
-fn resolve_timeout(interval: Duration, timeout: Option<Duration>) -> Duration {
-    timeout.unwrap_or_else(|| interval.min(Duration::from_secs(30)))
+/// Default timeout = min(interval, default_timeout) when not explicitly set.
+fn resolve_timeout(
+    interval: Duration,
+    timeout: Option<Duration>,
+    default_timeout: Duration,
+) -> Duration {
+    timeout.unwrap_or_else(|| interval.min(default_timeout))
 }
 
 /// Loads credentials from the configured files.
@@ -381,6 +403,59 @@ pub struct ConfigError {
     pub errors: Vec<String>,
 }
 
+/// Basic host[:port] validation. Accepts hostnames, IPv4, and bracketed IPv6.
+fn is_valid_host_port(s: &str) -> bool {
+    if s.is_empty() {
+        return false;
+    }
+
+    // Bracketed IPv6: [::1]:80 or [::1]
+    if s.starts_with('[') {
+        if let Some(bracket_end) = s.find(']') {
+            let ip_part = &s[1..bracket_end];
+            if ip_part.parse::<std::net::Ipv6Addr>().is_err() {
+                return false;
+            }
+            let rest = &s[bracket_end + 1..];
+            if rest.is_empty() {
+                return true;
+            }
+            if let Some(port_str) = rest.strip_prefix(':') {
+                return port_str.parse::<u16>().is_ok_and(|p| p > 0);
+            }
+        }
+        return false;
+    }
+
+    // Split on last colon for host:port
+    if let Some((host, port_str)) = s.rsplit_once(':') {
+        if !is_valid_hostname(host) {
+            return false;
+        }
+        return port_str.parse::<u16>().is_ok_and(|p| p > 0);
+    }
+
+    // Bare hostname or IPv4
+    is_valid_hostname(s)
+}
+
+fn is_valid_hostname(s: &str) -> bool {
+    if s.is_empty() {
+        return false;
+    }
+    if s.parse::<std::net::Ipv4Addr>().is_ok() {
+        return true;
+    }
+    // Each label: 1-63 chars, alphanumeric at ends, hyphens only interior
+    s.split('.').all(|label| {
+        let len = label.len();
+        len > 0
+            && len <= 63
+            && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+    })
+}
 fn validate(config: &Config) -> Result<(), ConfigError> {
     let mut errs: Vec<String> = Vec::new();
 
@@ -389,9 +464,14 @@ fn validate(config: &Config) -> Result<(), ConfigError> {
         errs.push("MD5 is not selectable; sha512 is mandatory (REQ 8.6)".to_string());
     }
 
-    // device.address — just check non-empty; hostnames are valid
-    if config.device.address.trim().is_empty() {
+    // device.address — must be a valid host[:port]
+    let addr = config.device.address.trim();
+    if addr.is_empty() {
         errs.push("device.address must not be empty".to_string());
+    } else if !is_valid_host_port(addr) {
+        errs.push(format!(
+            "device.address '{addr}' is not a valid host[:port]"
+        ));
     }
 
     // server.listen — must not be unspecified

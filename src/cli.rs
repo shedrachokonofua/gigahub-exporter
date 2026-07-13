@@ -14,6 +14,11 @@ pub enum Command {
 
 /// Parse command-line arguments. Returns the parsed command or exits with
 /// usage to stderr and code 2 on unrecognized input.
+///
+/// Accepted forms (exactly):
+/// - `gigahub-exporter [--config <path>]`
+/// - `gigahub-exporter check [--config <path>]`
+/// - `gigahub-exporter --version`
 pub fn parse() -> Command {
     let args: Vec<String> = env::args().collect();
     let program = args
@@ -22,11 +27,9 @@ pub fn parse() -> Command {
         .unwrap_or("gigahub-exporter");
 
     match args.len() {
-        1 => {
-            return Command::Run {
-                config: PathBuf::from(DEFAULT_CONFIG),
-            };
-        }
+        1 => Command::Run {
+            config: PathBuf::from(DEFAULT_CONFIG),
+        },
         2 => {
             let arg = &args[1];
             if arg == "--version" {
@@ -37,54 +40,37 @@ pub fn parse() -> Command {
                     config: PathBuf::from(DEFAULT_CONFIG),
                 };
             }
-            // --config without value, --help, or anything else → usage
+            // --config without value, --config=..., --help, or anything else → usage
+            usage(program);
         }
         3 => {
-            let sub = args[1].as_str();
-            let flag = args[2].as_str();
+            let a1 = args[1].as_str();
+            let a2 = args[2].as_str();
 
-            // --config=<path> form
-            if let Some(stripped) = flag.strip_prefix("--config=") {
-                let path = PathBuf::from(stripped);
-                return match sub {
-                    "check" => Command::Check { config: path },
-                    _ => {
-                        // sub is not "check" — reject unknown subcommands
-                        usage(program);
-                    }
+            // --config <path>  (Run)
+            if a1 == "--config" {
+                return Command::Run {
+                    config: PathBuf::from(a2),
                 };
             }
 
-            // --config <path> form (sub is the flag, flag is the value)
-            if sub == "--config" {
-                let path = PathBuf::from(flag);
-                return Command::Run { config: path };
-            }
-
-            // check --config <path> would be 4 args, not 3
-            // Anything else → usage
+            usage(program);
         }
         4 => {
-            let sub = args[1].as_str();
-            if sub == "--config" {
-                // --config <path> <extra> — too many args
-                usage(program);
-            }
-            if args[2] == "--config" {
-                let path = PathBuf::from(&args[3]);
-                return match sub {
-                    "check" => Command::Check { config: path },
-                    _ => {
-                        // Unknown subcommand
-                        usage(program);
-                    }
+            let a1 = args[1].as_str();
+            let a2 = args[2].as_str();
+
+            // check --config <path>
+            if a1 == "check" && a2 == "--config" {
+                return Command::Check {
+                    config: PathBuf::from(&args[3]),
                 };
             }
-        }
-        _ => {}
-    }
 
-    usage(program);
+            usage(program);
+        }
+        _ => usage(program),
+    }
 }
 
 fn usage(program: &str) -> ! {
@@ -93,4 +79,9 @@ fn usage(program: &str) -> ! {
     eprintln!("  {program} check [--config <path>]");
     eprintln!("  {program} --version");
     process::exit(2);
+}
+
+#[cfg(test)]
+mod tests {
+    // CLI parsing is exercised by integration tests since it reads env::args().
 }
