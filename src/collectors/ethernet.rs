@@ -211,6 +211,30 @@ impl EthernetCollector {
     pub fn snapshot(&self) -> &CachedSnapshot<EthernetSnapshot> {
         &self.snapshot
     }
+
+    /// One-shot fetch + parse for the `check` preflight. Validates the response
+    /// shape without storing a snapshot, emitting warnings, or touching
+    /// collector-cycle metrics.
+    pub async fn probe(&self, ctx: &CollectorCtx) -> Result<(), CollectorError> {
+        let value = ctx
+            .client
+            .get_value(XPATH)
+            .await
+            .map_err(CollectorError::from_device)?;
+        let response: EthernetResponse = serde_json::from_value(value).map_err(|_| {
+            CollectorError::new(
+                ErrorClass::Parse,
+                format!("{XPATH}: malformed response shape"),
+            )
+        })?;
+        if response.interfaces.is_empty() {
+            return Err(CollectorError::new(
+                ErrorClass::Parse,
+                format!("{XPATH}: Interfaces must not be empty"),
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]

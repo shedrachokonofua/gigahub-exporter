@@ -184,6 +184,17 @@ impl OpticalCollector {
         }
     }
 
+    /// One-shot fetch + parse for the `check` preflight, returning the parsed
+    /// snapshot for calibration checks. Does not store or touch cycle metrics.
+    pub async fn probe(&self, ctx: &CollectorCtx) -> Result<OpticalSnapshot, CollectorError> {
+        let value = ctx
+            .client
+            .get_value(XPATH)
+            .await
+            .map_err(CollectorError::from_device)?;
+        Self::parse(value)
+    }
+
     fn parse(value: serde_json::Value) -> Result<OpticalSnapshot, CollectorError> {
         let root: RawOptical = serde_json::from_value(value)
             .map_err(|error| CollectorError::new(ErrorClass::Parse, format!("{XPATH}: {error}")))?;

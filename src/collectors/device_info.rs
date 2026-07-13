@@ -133,6 +133,17 @@ impl DeviceInfoCollector {
             timeout,
         }
     }
+
+    /// One-shot fetch + parse for the `check` preflight. Does not store a
+    /// snapshot and does not touch collector-cycle metrics.
+    pub async fn probe(&self, ctx: &CollectorCtx) -> Result<(), CollectorError> {
+        let value = ctx
+            .client
+            .get_value(XPATH)
+            .await
+            .map_err(CollectorError::from_device)?;
+        parse_snapshot(value).map(|_| ())
+    }
 }
 
 #[async_trait]

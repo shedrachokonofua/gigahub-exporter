@@ -83,6 +83,19 @@ impl HostsCollector {
     pub fn snapshot(&self) -> Arc<CachedSnapshot<Vec<Host>>> {
         self.snapshot.clone()
     }
+
+    /// One-shot fetch + parse for the `check` preflight. Does not store a
+    /// snapshot and does not touch collector-cycle metrics.
+    pub async fn probe(&self, ctx: &CollectorCtx) -> Result<(), CollectorError> {
+        let value = ctx
+            .client
+            .get_value(XPATH)
+            .await
+            .map_err(CollectorError::from_device)?;
+        serde_json::from_value::<Vec<Host>>(value)
+            .map(|_| ())
+            .map_err(|error| CollectorError::new(ErrorClass::Parse, format!("{XPATH}: {error}")))
+    }
 }
 
 #[async_trait]

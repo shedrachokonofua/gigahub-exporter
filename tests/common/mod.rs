@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, dead_code)]
 //! Shared test harness: in-process axum stub device for device-layer tests.
 #![cfg(all(test, feature = "fixtures"))]
 
