@@ -236,3 +236,137 @@ pub fn test_metrics() -> gigahub_exporter::device::session::SessionMetrics {
 pub fn test_clock() -> Arc<dyn gigahub_exporter::clock::Clock> {
     Arc::new(gigahub_exporter::clock::SystemClock)
 }
+
+// ---------------------------------------------------------------------------
+// E2e runtime harness
+// ---------------------------------------------------------------------------
+
+/// A live runtime bound to an ephemeral port with an injected device client.
+pub struct TestRuntime {
+    pub handle: gigahub_exporter::runtime::RuntimeHandle,
+    _tmp: tempfile::TempDir,
+    // Keeps the device-gate TCP probe target alive for the runtime's lifetime.
+    _gate_listener: std::net::TcpListener,
+}
+
+/// Builds the fixtures path under the crate's `tests/fixtures`.
+pub fn fixtures_dir() -> std::path::PathBuf {
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+/// Starts the full runtime, mirroring `main.rs`. The `make_client` factory
+/// receives the runtime's own `SelfMetrics` and clock, so a client built here
+/// shares the exact metrics surface the runtime serves (critical for `up`).
+pub async fn start_runtime<F>(make_client: F, collectors_toml: &str) -> TestRuntime
+where
+    F: FnOnce(
+        &Arc<gigahub_exporter::outputs::prometheus::SelfMetrics>,
+        &Arc<dyn gigahub_exporter::clock::Clock>,
+    ) -> Arc<dyn gigahub_exporter::device::DeviceClient>,
+{
+    use gigahub_exporter::clock::{Clock, SystemClock};
+    use gigahub_exporter::outputs::prometheus::SelfMetrics;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let state_dir = tmp.path().join("state");
+
+    // The runtime's device gate TCP-probes the device address before it calls
+    // the (injected) client. Bind a real listener so the probe succeeds; the
+    // injected client provides the actual data.
+    let gate_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let device_addr = gate_listener.local_addr().unwrap();
+
+    let config_str = format!(
+        r#"[server]
+listen = "127.0.0.1:0"
+state_directory = "{state}"
+shutdown_timeout = "3s"
+
+[device]
+address = "{device_addr}"
+request_timeout = "2s"
+
+[auth]
+method = "sha512"
+username_file = "{u}"
+password_file = "{p}"
+
+{collectors}
+"#,
+        state = state_dir.display(),
+        u = {
+            let u = tmp.path().join("u");
+            std::fs::write(&u, "admin\n").unwrap();
+            u.display().to_string()
+        },
+        p = {
+            let p = tmp.path().join("p");
+            std::fs::write(&p, "secret\n").unwrap();
+            p.display().to_string()
+        },
+        collectors = collectors_toml,
+    );
+    let cfg_path = tmp.path().join("config.toml");
+    std::fs::write(&cfg_path, &config_str).unwrap();
+    let config = gigahub_exporter::config::load(&cfg_path).unwrap();
+
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let mut registry = prometheus_client::registry::Registry::default();
+    let self_metrics = Arc::new(SelfMetrics::new(&mut registry));
+    let collectors = gigahub_exporter::collectors::build_collectors(
+        &config,
+        &mut registry,
+        self_metrics.session_age_timestamp.clone(),
+        clock.clone(),
+    );
+    let registry = Arc::new(registry);
+    let client = make_client(&self_metrics, &clock);
+
+    let handle =
+        gigahub_exporter::runtime::start(config, client, clock, collectors, registry, self_metrics)
+            .await
+            .expect("runtime start");
+
+    wait_for_ready(handle.local_addr()).await;
+    TestRuntime {
+        handle,
+        _tmp: tmp,
+        _gate_listener: gate_listener,
+    }
+}
+
+/// Polls /readyz until 200 or times out.
+pub async fn wait_for_ready(addr: std::net::SocketAddr) {
+    let url = format!("http://{addr}/readyz");
+    for _ in 0..100 {
+        if reqwest::get(&url).await.is_ok_and(|r| r.status() == 200) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Fetches /metrics text.
+pub async fn scrape_metrics(addr: std::net::SocketAddr) -> String {
+    reqwest::get(format!("http://{addr}/metrics"))
+        .await
+        .expect("metrics scrape")
+        .text()
+        .await
+        .expect("metrics body")
+}
+
+/// Builds a throwaway credential pair for tests that need a device client.
+pub fn make_creds() -> gigahub_exporter::config::Credentials {
+    let dir = tempfile::tempdir().unwrap();
+    let u = dir.path().join("u");
+    let p = dir.path().join("p");
+    std::fs::write(&u, "admin\n").unwrap();
+    std::fs::write(&p, "secret\n").unwrap();
+    let auth = gigahub_exporter::config::AuthConfig {
+        method: "sha512".to_string(),
+        username_file: u,
+        password_file: p,
+    };
+    gigahub_exporter::config::load_credentials(&auth).unwrap()
+}
