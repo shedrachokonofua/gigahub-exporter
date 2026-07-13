@@ -308,9 +308,13 @@ fn resolve(raw: RawConfig) -> Config {
     let c = raw.collectors;
     let d30 = Duration::from_secs(30);
     let d90 = Duration::from_secs(90);
+    let address = raw.device.address.trim().to_string();
     Config {
         server: raw.server,
-        device: raw.device,
+        device: DeviceConfig {
+            address,
+            ..raw.device
+        },
         auth: raw.auth,
         collectors: CollectorsConfig {
             device_info: resolve_entry(
@@ -458,6 +462,10 @@ fn is_valid_hostname(s: &str) -> bool {
     if s.is_empty() {
         return false;
     }
+    // Total length limit: 253 bytes (RFC 1035)
+    if s.len() > 253 {
+        return false;
+    }
     // Each label: 1-63 chars, alphanumeric at ends, hyphens only interior
     s.split('.').all(|label| {
         let len = label.len();
@@ -477,7 +485,7 @@ fn validate(config: &Config) -> Result<(), ConfigError> {
     }
 
     // device.address — must be a valid host[:port]
-    let addr = config.device.address.trim();
+    let addr = &config.device.address;
     if addr.is_empty() {
         errs.push("device.address must not be empty".to_string());
     } else if !is_valid_host_port(addr) {
@@ -730,6 +738,39 @@ password_file = "/tmp/p"
                 .iter()
                 .any(|e| e.contains("host") || e.contains("empty"))
         );
+    }
+
+    #[test]
+    fn trims_whitespace_from_address() {
+        let toml = minimal_config().replace("192.168.2.1", " 192.168.2.1 ");
+        let (_dir, path) = temp_config(&toml);
+        let config = load(&path).unwrap();
+        assert_eq!(config.device.address, "192.168.2.1");
+    }
+
+    #[test]
+    fn accepts_253_byte_hostname() {
+        // 63 + 1 + 63 + 1 + 63 + 1 + 61 = 253
+        let label63 = "a".repeat(63);
+        let label61 = "b".repeat(61);
+        let host = format!("{label63}.{label63}.{label63}.{label61}");
+        assert_eq!(host.len(), 253);
+        let toml = minimal_config().replace("192.168.2.1", &host);
+        let (_dir, path) = temp_config(&toml);
+        let config = load(&path).unwrap();
+        assert_eq!(config.device.address, host);
+    }
+
+    #[test]
+    fn rejects_254_byte_hostname() {
+        let label63 = "a".repeat(63);
+        let label62 = "b".repeat(62);
+        let host = format!("{label63}.{label63}.{label63}.{label62}");
+        assert_eq!(host.len(), 254);
+        let toml = minimal_config().replace("192.168.2.1", &host);
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        assert!(err.errors.iter().any(|e| e.contains("host")));
     }
 
     #[test]
