@@ -453,6 +453,11 @@ fn is_valid_hostname(s: &str) -> bool {
     if s.parse::<std::net::Ipv4Addr>().is_ok() {
         return true;
     }
+    // Strip at most one trailing dot (absolute DNS name)
+    let s = s.strip_suffix('.').unwrap_or(s);
+    if s.is_empty() {
+        return false;
+    }
     // Each label: 1-63 chars, alphanumeric at ends, hyphens only interior
     s.split('.').all(|label| {
         let len = label.len();
@@ -673,6 +678,58 @@ password_file = "/tmp/p"
         let (_dir, path) = temp_config(&toml);
         let config = load(&path).unwrap();
         assert_eq!(config.device.address, "gigahub.local");
+    }
+
+    #[test]
+    fn accepts_absolute_hostname_with_trailing_dot() {
+        let toml = minimal_config().replace("192.168.2.1", "gigahub.local.");
+        let (_dir, path) = temp_config(&toml);
+        let config = load(&path).unwrap();
+        assert_eq!(config.device.address, "gigahub.local.");
+    }
+
+    #[test]
+    fn accepts_hostname_with_port() {
+        let toml = minimal_config().replace("192.168.2.1", "gigahub.local:8080");
+        let (_dir, path) = temp_config(&toml);
+        let config = load(&path).unwrap();
+        assert_eq!(config.device.address, "gigahub.local:8080");
+    }
+
+    #[test]
+    fn rejects_double_dot_hostname() {
+        let toml = minimal_config().replace("192.168.2.1", "router..example");
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        assert!(err.errors.iter().any(|e| e.contains("host")));
+    }
+
+    #[test]
+    fn rejects_trailing_double_dot() {
+        let toml = minimal_config().replace("192.168.2.1", "router.example..");
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        assert!(err.errors.iter().any(|e| e.contains("host")));
+    }
+
+    #[test]
+    fn accepts_absolute_hostname_with_port() {
+        let toml = minimal_config().replace("192.168.2.1", "router.example.:80");
+        let (_dir, path) = temp_config(&toml);
+        let config = load(&path).unwrap();
+        assert_eq!(config.device.address, "router.example.:80");
+    }
+
+    #[test]
+    fn rejects_dot_only() {
+        let toml = minimal_config().replace("192.168.2.1", ".");
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        assert!(
+            err.errors
+                .iter()
+                .any(|e| e.contains("host") || e.contains("empty"))
+        );
     }
 
     #[test]
