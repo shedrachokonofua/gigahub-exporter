@@ -1,1 +1,403 @@
 //! Runtime supervisor: startup gates, process lock, scheduler, watchdog, shutdown.
+
+use std::fs;
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
+
+use tokio::net::TcpListener;
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
+use tracing::{info, warn};
+
+use crate::clock::Clock;
+use crate::collectors::{Collector, CollectorCtx};
+use crate::config::Config;
+use crate::error::ErrorClass;
+use crate::outputs::http::run_server;
+use crate::outputs::prometheus::SelfMetrics;
+
+#[derive(Debug, thiserror::Error)]
+pub enum RuntimeError {
+    #[error("Another instance holds the lock")]
+    LockConflict,
+    #[error("I/O error: {0}")]
+    Io(String),
+    #[error("Bind failed: {0}")]
+    BindFailed(String),
+    #[error("Device gate failed: {0}")]
+    DeviceGateFailed(String),
+}
+
+pub struct RuntimeHandle {
+    pub local_addr: SocketAddr,
+    shutdown_tx: watch::Sender<bool>,
+    supervisor: Option<JoinHandle<()>>,
+    #[allow(dead_code)]
+    _lock: Option<std::fs::File>,
+}
+
+impl RuntimeHandle {
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local_addr
+    }
+
+    pub fn shutdown(&self) {
+        let _ = self.shutdown_tx.send(true);
+    }
+
+    pub async fn wait(mut self) {
+        if let Some(h) = self.supervisor.take() {
+            let _ = h.await;
+        }
+    }
+}
+
+/// Start the runtime: bind listener, device gate, spawn collectors + HTTP, set ready.
+pub async fn start(
+    config: Config,
+    client: Arc<dyn crate::device::DeviceClient>,
+    clock: Arc<dyn Clock>,
+    collectors: Vec<Arc<dyn Collector>>,
+    registry: Arc<prometheus_client::registry::Registry>,
+    self_metrics: Arc<SelfMetrics>,
+) -> Result<RuntimeHandle, RuntimeError> {
+    // 1. Create state_directory if missing
+    create_state_dir(&config.server.state_directory)?;
+
+    // 2. Process lock
+    let lock = acquire_lock(&config.server.state_directory)?;
+
+    // 3. Bind listener
+    let listener = TcpListener::bind(config.server.listen)
+        .await
+        .map_err(|e| RuntimeError::BindFailed(format!("{e}")))?;
+    let local_addr = listener
+        .local_addr()
+        .map_err(|e| RuntimeError::BindFailed(format!("{e}")))?;
+
+    // 4. Device gate with visible retry
+    device_gate(&config, &client, &clock).await;
+
+    // 5. Spawn HTTP + collectors
+    let ready = Arc::new(AtomicBool::new(false));
+    let size_hint = Arc::new(AtomicUsize::new(65536));
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+
+    // HTTP server
+    let http_registry = registry;
+    let http_size = size_hint;
+    let http_ready = ready.clone();
+    let http_shutdown = shutdown_rx.clone();
+    let http_handle = tokio::spawn(async move {
+        run_server(
+            listener,
+            http_registry,
+            http_size,
+            http_ready,
+            http_shutdown,
+        )
+        .await;
+    });
+
+    // Collector tasks
+    let ctx = CollectorCtx {
+        client,
+        clock: clock.clone(),
+        metrics: self_metrics.clone(),
+    };
+    let mut collector_handles: Vec<JoinHandle<()>> = Vec::new();
+    for collector in collectors {
+        let c = collector.clone();
+        let ctx = ctx.clone();
+        let shutdown_rx = shutdown_rx.clone();
+        let handle = tokio::spawn(async move {
+            run_collector(c, &ctx, shutdown_rx).await;
+        });
+        collector_handles.push(handle);
+    }
+
+    // 6. Set ready
+    ready.store(true, Ordering::SeqCst);
+    let _ = sd_notify::notify(true, &[sd_notify::NotifyState::Ready]);
+    info!(event = "runtime_ready", "runtime is ready");
+
+    // 7. Supervisor loop
+    let sup_ready = ready;
+    let sup_shutdown = shutdown_tx.clone();
+    let sup_timeout = config.server.shutdown_timeout;
+    let supervisor = tokio::spawn(async move {
+        let mut shutdown_rx_clone = shutdown_rx;
+        let mut watchdog_interval = std::env::var("WATCHDOG_USEC")
+            .ok()
+            .and_then(|usec| usec.parse::<u64>().ok())
+            .map(|usec| tokio::time::interval(Duration::from_micros((usec / 2).max(1))));
+
+        loop {
+            #[cfg(unix)]
+            {
+                #[allow(clippy::expect_used)]
+                let mut sigterm =
+                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                        .expect("sigterm handler");
+                #[allow(clippy::expect_used)]
+                let mut sigint =
+                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())
+                        .expect("sigint handler");
+
+                tokio::select! {
+                    _ = sigterm.recv() => break,
+                    _ = sigint.recv() => break,
+                    _ = shutdown_rx_clone.wait_for(|v| *v) => break,
+                    _ = async {
+                        if let Some(ref mut interval) = watchdog_interval {
+                            interval.tick().await;
+                            let any_alive = collector_handles.iter().any(|h| !h.is_finished());
+                            if any_alive {
+                                let _ = sd_notify::notify(true, &[sd_notify::NotifyState::Watchdog]);
+                            }
+                        } else {
+                            std::future::pending::<()>().await;
+                        }
+                    } => {}
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                tokio::select! {
+                    _ = shutdown_rx_clone.wait_for(|v| *v) => break,
+                    _ = tokio::signal::ctrl_c() => break,
+                    _ = async {
+                        if let Some(ref mut interval) = watchdog_interval {
+                            interval.tick().await;
+                            let any_alive = collector_handles.iter().any(|h| !h.is_finished());
+                            if any_alive {
+                                let _ = sd_notify::notify(true, &[sd_notify::NotifyState::Watchdog]);
+                            }
+                        } else {
+                            std::future::pending::<()>().await;
+                        }
+                    } => {}
+                }
+            }
+        } // end loop
+
+        info!(event = "shutdown", "starting graceful shutdown");
+        let _ = sd_notify::notify(true, &[sd_notify::NotifyState::Stopping]);
+        sup_ready.store(false, Ordering::SeqCst);
+        let _ = sup_shutdown.send(true);
+
+        // Wait for collector tasks with timeout
+        let deadline = tokio::time::sleep(sup_timeout);
+        tokio::pin!(deadline);
+        for handle in collector_handles {
+            let mut h = handle;
+            tokio::select! {
+                _ = &mut h => {}
+                _ = &mut deadline => {
+                    warn!("collector task did not shut down in time, aborting");
+                    h.abort();
+                }
+            }
+        }
+
+        // The server receives the same shutdown signal and must finish its
+        // graceful drain before the runtime is considered stopped.
+        let _ = http_handle.await;
+    });
+
+    Ok(RuntimeHandle {
+        local_addr,
+        shutdown_tx,
+        supervisor: Some(supervisor),
+        _lock: lock,
+    })
+}
+
+fn create_state_dir(path: &Path) -> Result<(), RuntimeError> {
+    if !path.exists() {
+        fs::create_dir_all(path).map_err(|e| RuntimeError::Io(format!("create state dir: {e}")))?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+            .map_err(|e| RuntimeError::Io(format!("set dir mode: {e}")))?;
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn acquire_lock(state_dir: &Path) -> Result<Option<std::fs::File>, RuntimeError> {
+    let lock_path = state_dir.join("lock");
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock_path)
+        .map_err(|e| RuntimeError::Io(format!("open lock file: {e}")))?;
+
+    use rustix::fd::AsFd;
+    use rustix::fs::FlockOperation;
+    match rustix::fs::flock(file.as_fd(), FlockOperation::NonBlockingLockExclusive) {
+        Ok(()) => Ok(Some(file)),
+        Err(_) => Err(RuntimeError::LockConflict),
+    }
+}
+
+#[cfg(not(unix))]
+fn acquire_lock(_state_dir: &Path) -> Result<Option<std::fs::File>, RuntimeError> {
+    Ok(None)
+}
+
+async fn device_gate(
+    config: &Config,
+    client: &Arc<dyn crate::device::DeviceClient>,
+    _clock: &Arc<dyn Clock>,
+) {
+    let addr = &config.device.address;
+    let host_port = if addr.starts_with('[') {
+        // Bracketed IPv6: [::1] or [::1]:80
+        if addr
+            .rsplit_once(']')
+            .is_some_and(|(_, suffix)| suffix.starts_with(':'))
+        {
+            addr.to_string()
+        } else {
+            format!("{addr}:80")
+        }
+    } else if addr.contains(':') {
+        addr.to_string()
+    } else {
+        format!("{addr}:80")
+    };
+
+    let mut attempts = 0u32;
+    loop {
+        attempts += 1;
+        let failure = match tokio::time::timeout(
+            Duration::from_secs(2),
+            tokio::net::TcpStream::connect(&host_port),
+        )
+        .await
+        {
+            Ok(Ok(_stream)) => match client.get_value("Device/DeviceInfo").await {
+                Ok(_) => {
+                    info!(event = "device_gate", attempts, "device authenticated");
+                    break;
+                }
+                Err(error) => Some(format!("authentication failed: {error}")),
+            },
+            Ok(Err(error)) => Some(format!("TCP probe failed: {error}")),
+            Err(_) => Some("TCP probe timed out after 2s".to_string()),
+        };
+
+        if let Some(error) = failure {
+            warn!(event = "device_gate", attempts, %error, "waiting for device");
+            let _ = sd_notify::notify(
+                true,
+                &[sd_notify::NotifyState::Status(&format!(
+                    "waiting for device ({attempts} attempts)"
+                ))],
+            );
+            let delay = Duration::from_secs((1u64 << (attempts - 1).min(6)).min(60));
+            tokio::time::sleep(delay).await;
+        }
+    }
+}
+
+async fn run_collector(
+    collector: Arc<dyn Collector>,
+    ctx: &CollectorCtx,
+    mut shutdown_rx: watch::Receiver<bool>,
+) {
+    let name = collector.name();
+    let interval = collector.interval();
+    let timeout = collector.timeout();
+
+    // Initial jittered sleep
+    let jitter = Duration::from_millis(fastrand::u64(
+        0..interval.min(Duration::from_secs(30)).as_millis() as u64,
+    ));
+    tokio::select! {
+        _ = tokio::time::sleep(jitter) => {}
+        _ = shutdown_rx.wait_for(|v| *v) => { return; }
+    }
+
+    loop {
+        let start = std::time::Instant::now();
+        let result = tokio::time::timeout(timeout, collector.run_cycle(ctx)).await;
+
+        let elapsed = start.elapsed().as_secs_f64();
+        ctx.metrics
+            .collector_duration
+            .get_or_create(&CollectorLabels { collector: name })
+            .observe(elapsed);
+
+        match result {
+            Ok(Ok(())) => {
+                ctx.metrics
+                    .collector_runs
+                    .get_or_create(&CollectorRunLabels {
+                        collector: name,
+                        result: ErrorClass::Ok.as_str(),
+                    })
+                    .inc();
+                ctx.metrics
+                    .collector_last_success
+                    .get_or_create(&CollectorLabels { collector: name })
+                    .set(ctx.clock.now().timestamp());
+                ctx.metrics
+                    .collector_consecutive_failures
+                    .get_or_create(&CollectorLabels { collector: name })
+                    .set(0);
+            }
+            Ok(Err(e)) => {
+                let class = e.class();
+                ctx.metrics
+                    .collector_runs
+                    .get_or_create(&CollectorRunLabels {
+                        collector: name,
+                        result: class.as_str(),
+                    })
+                    .inc();
+                ctx.metrics
+                    .collector_consecutive_failures
+                    .get_or_create(&CollectorLabels { collector: name })
+                    .inc();
+                warn!(
+                    collector = name,
+                    error_class = class.as_str(),
+                    "collector cycle failed"
+                );
+            }
+            Err(_) => {
+                ctx.metrics
+                    .collector_runs
+                    .get_or_create(&CollectorRunLabels {
+                        collector: name,
+                        result: ErrorClass::Timeout.as_str(),
+                    })
+                    .inc();
+                ctx.metrics
+                    .collector_timeout
+                    .get_or_create(&CollectorLabels { collector: name })
+                    .inc();
+                ctx.metrics
+                    .collector_consecutive_failures
+                    .get_or_create(&CollectorLabels { collector: name })
+                    .inc();
+                warn!(collector = name, "collector cycle timed out");
+            }
+        }
+
+        tokio::select! {
+            _ = tokio::time::sleep(interval) => {}
+            _ = shutdown_rx.wait_for(|v| *v) => { return; }
+        }
+    }
+}
+
+use crate::outputs::prometheus::{CollectorLabels, CollectorRunLabels};

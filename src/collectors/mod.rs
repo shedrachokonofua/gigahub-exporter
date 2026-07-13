@@ -6,3 +6,71 @@ pub mod gpon;
 pub mod hosts;
 pub mod optical;
 pub mod selfview;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+
+use crate::clock::Clock;
+use crate::device::DeviceClient;
+use crate::error::ErrorClass;
+use crate::outputs::prometheus::SelfMetrics;
+
+/// Context shared by all collectors during a cycle.
+pub struct CollectorCtx {
+    pub client: Arc<dyn DeviceClient>,
+    pub clock: Arc<dyn Clock>,
+    pub metrics: Arc<SelfMetrics>,
+}
+
+impl Clone for CollectorCtx {
+    fn clone(&self) -> Self {
+        Self {
+            client: self.client.clone(),
+            clock: self.clock.clone(),
+            metrics: self.metrics.clone(),
+        }
+    }
+}
+
+/// A collector that fetches device data on its own schedule.
+#[async_trait]
+pub trait Collector: Send + Sync + 'static {
+    fn name(&self) -> &'static str;
+    fn interval(&self) -> Duration;
+    fn timeout(&self) -> Duration;
+    async fn run_cycle(&self, ctx: &CollectorCtx) -> Result<(), CollectorError>;
+}
+
+/// Error from a collector cycle.
+#[derive(Debug)]
+pub struct CollectorError {
+    class: ErrorClass,
+    message: String,
+}
+
+impl CollectorError {
+    pub fn new(class: ErrorClass, message: String) -> Self {
+        Self { class, message }
+    }
+
+    pub fn from_device(e: crate::device::DeviceError) -> Self {
+        Self {
+            class: e.class(),
+            message: e.to_string(),
+        }
+    }
+
+    pub fn class(&self) -> ErrorClass {
+        self.class
+    }
+}
+
+impl std::fmt::Display for CollectorError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.class.as_str(), self.message)
+    }
+}
+
+impl std::error::Error for CollectorError {}
