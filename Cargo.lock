@@ -313,6 +313,7 @@ dependencies = [
  "fastrand",
  "hex",
  "humantime-serde",
+ "parking_lot",
  "percent-encoding",
  "prometheus-client",
  "reqwest",

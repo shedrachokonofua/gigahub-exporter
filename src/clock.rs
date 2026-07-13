@@ -1,7 +1,7 @@
 //! Injected clock for testable time.
 
 use chrono::{DateTime, Utc};
-use std::sync::Mutex;
+use parking_lot::Mutex;
 use std::time::{Duration, Instant};
 
 /// Abstract clock so all business logic takes time from injection, not the
@@ -48,7 +48,7 @@ impl FakeClock {
 
     /// Advances both the wall-clock and monotonic views by `d`.
     pub fn advance(&self, d: Duration) {
-        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let mut inner = self.inner.lock();
         inner.now += d;
         inner.monotonic += d;
     }
@@ -62,14 +62,11 @@ impl Default for FakeClock {
 
 impl Clock for FakeClock {
     fn now(&self) -> DateTime<Utc> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner()).now
+        self.inner.lock().now
     }
 
     fn monotonic(&self) -> Instant {
-        self.inner
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .monotonic
+        self.inner.lock().monotonic
     }
 }
 

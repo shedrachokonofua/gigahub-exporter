@@ -403,6 +403,13 @@ pub struct ConfigError {
     pub errors: Vec<String>,
 }
 
+impl ConfigError {
+    #[must_use]
+    pub fn class(&self) -> crate::error::ErrorClass {
+        crate::error::ErrorClass::Config
+    }
+}
+
 /// Basic host[:port] validation. Accepts hostnames, IPv4, and bracketed IPv6.
 fn is_valid_host_port(s: &str) -> bool {
     if s.is_empty() {
