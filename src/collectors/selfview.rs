@@ -41,20 +41,49 @@ pub struct SelfViewSnapshot {
 /// include those fields, but serde ignores unknown fields while deserializing
 /// this type and the consumed response is never retained.
 #[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "PascalCase")]
+#[serde(from = "PppWire")]
 pub struct Ppp {
     /// Device-reported connection status.
-    #[serde(rename = "ConnectionStatus")]
     pub status: String,
-    /// Device-reported uptime in seconds (wire units are unverified).
-    #[serde(rename = "Uptime")]
+    /// Session uptime in seconds, from the interface `LastChange`
+    /// (uptime-relative value as reported by the device).
     pub uptime_seconds: i64,
     /// Device-reported last connection error.
-    #[serde(rename = "LastConnectionError")]
     pub last_error: String,
-    /// Device-reported session identifier.
-    #[serde(rename = "SessionID")]
+    /// PPPoE session identifier (`PPPoE.SessionID`).
     pub session_id: i64,
+}
+
+/// Wire shape for a PPP interface. Deliberately contains no username or
+/// password field; serde drops the device's `Username`/`Password` while
+/// deserializing and the consumed response is never retained.
+#[derive(Debug, Clone, Deserialize)]
+struct PppWire {
+    #[serde(rename = "ConnectionStatus")]
+    connection_status: String,
+    #[serde(rename = "LastChange", default)]
+    last_change: i64,
+    #[serde(rename = "LastConnectionError", default)]
+    last_connection_error: String,
+    #[serde(rename = "PPPoE", default)]
+    pppoe: PppoeWire,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+struct PppoeWire {
+    #[serde(rename = "SessionID", default)]
+    session_id: i64,
+}
+
+impl From<PppWire> for Ppp {
+    fn from(wire: PppWire) -> Self {
+        Self {
+            status: wire.connection_status,
+            uptime_seconds: wire.last_change,
+            last_error: wire.last_connection_error,
+            session_id: wire.pppoe.session_id,
+        }
+    }
 }
 
 /// A DHCPv4 address pool.
@@ -84,26 +113,26 @@ struct IpResponse {
 struct IpInterface {
     #[serde(rename = "Name")]
     name: String,
-    #[serde(rename = "IPv4Address")]
-    ipv4_address: IpAddress,
-}
-
-#[derive(Debug, Deserialize)]
-struct IpAddress {
     #[serde(rename = "Status")]
     status: String,
 }
 
 #[derive(Debug, Deserialize)]
 struct DnsResponse {
-    #[serde(rename = "Servers")]
+    #[serde(rename = "Client")]
+    client: DnsClient,
+}
+
+#[derive(Debug, Deserialize)]
+struct DnsClient {
+    #[serde(rename = "Servers", default)]
     servers: Vec<DnsServer>,
 }
 
 #[derive(Debug, Deserialize)]
 struct DnsServer {
     #[allow(dead_code)]
-    #[serde(rename = "Address")]
+    #[serde(rename = "DNSServer")]
     address: String,
 }
 
@@ -131,10 +160,21 @@ struct DhcpPool {
     alias: Option<String>,
     #[serde(rename = "Name")]
     name: Option<String>,
-    #[serde(rename = "Size")]
-    size: i64,
-    #[serde(rename = "Leases")]
-    leases: i64,
+    /// First address in the pool range (for example `192.168.2.10`).
+    #[serde(rename = "MinAddress", default)]
+    min_address: String,
+    /// Last address in the pool range (for example `192.168.2.200`).
+    #[serde(rename = "MaxAddress", default)]
+    max_address: String,
+    /// Known clients; active entries are the pool's live leases.
+    #[serde(rename = "Clients", default)]
+    clients: Vec<DhcpClient>,
+}
+
+#[derive(Debug, Deserialize)]
+struct DhcpClient {
+    #[serde(rename = "Active", default)]
+    active: bool,
 }
 
 /// Collector for the Bell-side PPP/IP/DNS/NAT/DHCP cross-check.
@@ -199,12 +239,7 @@ impl SelfViewCollector {
         Ok(response
             .interfaces
             .into_iter()
-            .map(|interface| {
-                (
-                    interface.name,
-                    interface.ipv4_address.status.eq_ignore_ascii_case("UP"),
-                )
-            })
+            .map(|interface| (interface.name, interface.status.eq_ignore_ascii_case("UP")))
             .collect())
     }
 
@@ -215,7 +250,7 @@ impl SelfViewCollector {
             .await
             .map_err(CollectorError::from_device)?;
         let response: DnsResponse = Self::parse(value, DNS_XPATH)?;
-        Ok(response.servers.len() as u64)
+        Ok(response.client.servers.len() as u64)
     }
 
     async fn fetch_nat(ctx: &CollectorCtx) -> Result<u64, CollectorError> {
@@ -246,8 +281,8 @@ impl SelfViewCollector {
                     .or(pool.name)
                     .filter(|name| !name.is_empty())
                     .unwrap_or_else(|| index.to_string()),
-                size: pool.size,
-                leases: pool.leases,
+                size: pool_range_size(&pool.min_address, &pool.max_address),
+                leases: pool.clients.iter().filter(|client| client.active).count() as i64,
             })
             .collect())
     }
@@ -414,6 +449,35 @@ fn ppp_error_state(raw: &str) -> &'static str {
     } else {
         "other"
     }
+}
+
+/// Number of IPv4 addresses in the inclusive `[min, max]` pool range.
+///
+/// The GigaHub reports pool capacity only as its address bounds, so the size
+/// is derived here. Unparseable or empty bounds (a disabled pool reports blank
+/// addresses) yield 0.
+fn pool_range_size(min: &str, max: &str) -> i64 {
+    match (parse_ipv4(min), parse_ipv4(max)) {
+        (Some(lo), Some(hi)) if hi >= lo => i64::from(hi - lo + 1),
+        _ => 0,
+    }
+}
+
+/// Parse a dotted-quad IPv4 address into its 32-bit host-order value.
+fn parse_ipv4(text: &str) -> Option<u32> {
+    let mut octets = [0u32; 4];
+    let mut count = 0;
+    for part in text.split('.') {
+        if count == 4 {
+            return None;
+        }
+        octets[count] = part.parse::<u8>().ok()? as u32;
+        count += 1;
+    }
+    if count != 4 {
+        return None;
+    }
+    Some((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3])
 }
 
 impl PrometheusCollector for SelfViewCollector {
@@ -590,6 +654,42 @@ mod tests {
         let payload: serde_json::Value =
             serde_json::from_str(include_str!("../../tests/fixtures/device_dns.json")).unwrap();
         let response: DnsResponse = serde_json::from_value(payload).unwrap();
-        assert_eq!(response.servers.len(), 2);
+        assert_eq!(response.client.servers.len(), 2);
+    }
+
+    #[test]
+    fn ppp_maps_uptime_and_session_id_from_wire() {
+        // Verified wire shape: uptime from interface LastChange, session id
+        // from the nested PPPoE object.
+        let payload: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/device_ppp.json")).unwrap();
+        let response: PppResponse = serde_json::from_value(payload).unwrap();
+        let ppp = response.interfaces.into_iter().next().unwrap();
+        assert_eq!(ppp.status, "CONNECTED");
+        assert_eq!(ppp.uptime_seconds, 4_000_000);
+        assert_eq!(ppp.session_id, 12345);
+        assert_eq!(ppp.last_error, "ERROR_NONE");
+    }
+
+    #[test]
+    fn dhcp_pool_size_from_range_and_leases_from_active_clients() {
+        let payload: serde_json::Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/device_dhcpv4.json")).unwrap();
+        let response: DhcpResponse = serde_json::from_value(payload).unwrap();
+        let default = &response.server.pools[0];
+        // 192.168.2.1 .. 192.168.2.254 inclusive = 254 addresses.
+        assert_eq!(
+            pool_range_size(&default.min_address, &default.max_address),
+            254
+        );
+        let active = default.clients.iter().filter(|c| c.active).count();
+        assert_eq!(active, 3);
+    }
+
+    #[test]
+    fn dhcp_pool_range_size_handles_blank_bounds() {
+        // A disabled pool reports empty address bounds.
+        assert_eq!(pool_range_size("", ""), 0);
+        assert_eq!(pool_range_size("192.168.2.10", ""), 0);
     }
 }

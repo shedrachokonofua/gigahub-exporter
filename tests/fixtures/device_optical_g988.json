@@ -1,6 +1,6 @@
 {
     "GponState": "OPERATIONAL",
     "OnuMode": "RG_VEIP",
-    "EquipmentManagement": {"OnuG": {"Version": "Fast5689EBell", "VendorId": "F5689E"}},
-    "General": {"OltG": {"OltVendorId": "414c434c", "EquipmentId": "Nokia-7340", "Version": "R7.2.1"}}
+    "EquipmentManagement": {"OnuG": {"Version": "Fast5689EBell", "VendorId": "SMBS", "SerialNumber": "0000000000000000"}},
+    "General": {"OltG": {"OltVendorId": "414c434c", "EquipmentId": "2020202020202020202020202020202020202020", "Version": "0607010000020000000000000000"}}
 }

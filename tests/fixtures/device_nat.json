@@ -1,1 +1,26 @@
-{"PortMappings": [{"ExternalPort": 8080, "InternalPort": 80, "InternalClient": "192.168.2.3", "Protocol": "TCP"}]}
+{
+  "PortMappings": [
+    {
+      "uid": 1,
+      "Enable": false,
+      "Status": "DISABLED",
+      "Alias": "BELL_API_DMZ",
+      "ExternalInterface": "Device/IP/Interfaces/Interface[IP_DATA]",
+      "AllExternalInterfaces": false,
+      "LeaseDuration": 0,
+      "RemoteHost": "",
+      "ExternalPort": 0,
+      "ExternalPortEndRange": 0,
+      "InternalInterface": "Device/IP/Interfaces/Interface[IP_BR_LAN]",
+      "InternalPort": 0,
+      "Protocol": "ALL",
+      "Service": "DMZ",
+      "InternalClient": "",
+      "PublicIP": "",
+      "Description": "",
+      "Creator": "USER",
+      "Target": "ACCEPT",
+      "LeaseStart": "0-12-31T19:00:00-0500"
+    }
+  ]
+}

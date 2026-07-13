@@ -8,23 +8,25 @@
     },
     "actions": [
       {
-        "uid": 0,
+        "uid": 1,
         "id": 0,
         "error": {
-          "code": 16777216,
-          "description": "XMO_REQUEST_NO_ERR"
+          "code": 16777238,
+          "description": "XMO_NO_ERR"
         },
         "callbacks": [
           {
-            "uid": 0,
+            "uid": 1,
             "result": {
-              "id": 0,
-              "nonce": ""
+              "code": 16777238,
+              "description": "XMO_NO_ERR"
             },
-            "xpath": "Device/Info",
+            "xpath": "Device/DeviceInfo",
             "parameters": {
               "value": {
-                "ModelName": "5690"
+                "DeviceInfo": {
+                  "ModelName": "5690"
+                }
               }
             }
           }

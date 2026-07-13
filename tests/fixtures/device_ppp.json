@@ -1,10 +1,14 @@
 {
     "Interfaces": [{
         "ConnectionStatus": "CONNECTED",
-        "Uptime": 4000000,
+        "Status": "UP",
+        "LastChange": 4000000,
         "LastConnectionError": "ERROR_NONE",
-        "SessionID": 12345,
         "Username": "bell_user@example.com",
-        "Password": "super_secret_password_123"
+        "Password": "super_secret_password_123",
+        "PPPoE": {
+            "SessionID": 12345,
+            "RemoteMac": "0a:05:e2:c2:54:a7"
+        }
     }]
 }

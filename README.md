@@ -103,10 +103,14 @@ sanitized captures from a real device before relying on the values.
 
 ## Live-device validation
 
-The exporter is developed without a live GigaHub. On-device validation (the
-auth hash chain against real firmware, the `unverified` calibration fields, and
-probe-to-ship expansion endpoints) is an Aether-side deployment task; see
-`REQUIREMENTS.md` §Verification.
+On-device validation was performed against a live Bell GigaHub (Sagemcom F@st
+5690, firmware 2.14.2): the auth hash chain, every collector's parse, and the
+optical calibration gate all pass (`gigahub-exporter check` exits 0), and a live
+`/metrics` scrape renders every family with real values. Fixtures and DTOs were
+corrected to the verified wire shape (see `CHANGELOG.md`). `UpTime` (seconds)
+and `MemoryStatus` (KB) are confirmed; `LastStatsReset` units remain unverified.
+Remaining Aether-side tasks: the HTTPS transport (port 443 is open — REQ §3.8),
+probe-to-ship expansion endpoints, and soak; see `REQUIREMENTS.md` §Verification.
 
 ## License
 

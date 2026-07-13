@@ -46,10 +46,10 @@ schema-drift gate. `HardwareVersion` is optional.
 | Rendered metric | Type; labels (allowed values) | Help | Source field / conversion | Absence semantics |
 |---|---|---|---|---|
 | `gigahub_device_info` | info; `model`, `model_number`, `firmware`, `hardware_version` (device model/version strings; hardware is `unknown` when absent) | `Device identity information` | `ModelName`, `ModelNumber`, `SoftwareVersion`, optional `HardwareVersion` | All device-information families are absent before the first successful `Device/DeviceInfo` cycle. |
-| `gigahub_device_uptime_seconds` | gauge; none | `Device uptime in seconds` | `UpTime`; assumed seconds (**unverified** against a live device) | Absent with the domain snapshot. |
+| `gigahub_device_uptime_seconds` | gauge; none | `Device uptime in seconds` | `UpTime`; seconds (verified: the counter advanced ~1/second of wall time against a live device) | Absent with the domain snapshot. |
 | `gigahub_device_reboots_total` | counter; none | `Device-reported cumulative reboot count` | `RebootCount`; exported as reported (counter monotonicity is unverified) | Absent with the domain snapshot. |
 | `gigahub_device_crashes_total` | counter; none | `Device-reported cumulative crash count` | `CrashHistory.NumberOfCrash`; exported as reported | Absent with the domain snapshot. |
-| `gigahub_device_memory_bytes` | gauge; `state` = `total` or `free` | `Device memory in bytes` | `MemoryStatus.Total` / `MemoryStatus.Free`, each multiplied by 1024. The device's memory KB unit is **unverified** against a live device. | Absent with the domain snapshot; both state series are emitted after success. |
+| `gigahub_device_memory_bytes` | gauge; `state` = `total` or `free` | `Device memory in bytes` | `MemoryStatus.Total` / `MemoryStatus.Free`, each multiplied by 1024. KB units confirmed plausible against a live device (`Total` ≈ 1 GB). | Absent with the domain snapshot; both state series are emitted after success. |
 
 ## Optical collector
 
@@ -80,8 +80,8 @@ thresholds are exported (see [Intentional omissions](#intentional-omissions)).
 | `gigahub_optical_packets_total` | counter; `direction` = `sent` or `received` | `Optical packets` | `Stats.PacketsSent` / `Stats.PacketsReceived` | Requires `Stats`; absent for link-down snapshots. |
 | `gigahub_optical_errors_total` | counter; `direction` = `sent` or `received` | `Optical errors` | `Stats.ErrorsSent` / `Stats.ErrorsReceived` | Requires `Stats`; absent for link-down snapshots. |
 | `gigahub_optical_discards_total` | counter; `reason` = `checksum` or `sequence_number` | `Optical received discards` | `Stats.DiscardChecksumReceived` / `Stats.DiscardSequenceNumberReceived` | Requires `Stats`; absent for link-down snapshots. |
-| `gigahub_optical_cast_packets_total` | counter; `cast` = `unicast`, `multicast`, or `broadcast`; `direction` = `sent` or `received` | `Optical cast packets` | `Stats.UnicastSent/Received`, `MulticastSent/Received`, `BroadcastSent/Received` | Requires `Stats`; absent for link-down snapshots. |
-| `gigahub_optical_last_change_seconds` | gauge; none | `Optical last interface change` | `Stats.LastChange`; uptime-relative value as reported | Requires `Stats`; absent for link-down snapshots. |
+| `gigahub_optical_cast_packets_total` | counter; `cast` = `unicast`, `multicast`, or `broadcast`; `direction` = `sent` or `received` | `Optical cast packets` | `Stats.{Unicast,Multicast,Broadcast}PacketsSent/Received` | Requires `Stats`; absent for link-down snapshots. |
+| `gigahub_optical_last_change_seconds` | gauge; none | `Optical last interface change` | `Interfaces[].LastChange` (interface-level); uptime-relative value as reported | Requires `Stats`; absent for link-down snapshots. |
 | `gigahub_optical_last_stats_reset` | gauge; none | `Optical statistics reset value` | `LastStatsReset`; device units are **unverified** against a live device | Only emitted for a successful `UP` snapshot; absent for link-down snapshots. |
 | `gigahub_gem_bytes_total` | counter; `gem_port` = decimal GEM Id (at most 16); `direction` = `sent` or `received` | `GEM port bytes` | `PonStats.GemPorts[].Id`, `.BytesSent`, `.BytesReceived` | Absent when `PonStats` is missing/empty, before success, or for link-down snapshots. |
 | `gigahub_gem_packets_total` | counter; `gem_port` = decimal GEM Id (at most 16); `direction` = `sent` or `received` | `GEM port packets` | `PonStats.GemPorts[].PacketsSent`, `.PacketsReceived` | Same `PonStats`/link-down absence rule. |
@@ -91,7 +91,7 @@ thresholds are exported (see [Intentional omissions](#intentional-omissions)).
 | `gigahub_rogue_onu_count` | gauge; none | `Rogue ONU count` | `RogueOnu.RogueOnuCount` | Family absent when `RogueOnu` is missing, or for link-down snapshots. |
 | `gigahub_catv_on` | gauge; none | `CATV state` | `CATV.Status`; 0 iff `OFF`, otherwise 1 | Family absent when `CATV` is missing, or for link-down snapshots. |
 | `gigahub_catv_alarm_state` | gauge; `state` = `none` or `other` (one-hot) | `CATV alarm state` | `CATV.Alarm`; `NONE` maps to `none`, all other values to `other` | Family absent when `CATV` is missing, or for link-down snapshots. |
-| `gigahub_optical_sfp_info` | gauge; `vendor`, `type` (bounded supported-module inventory) | `Supported optical module` | `SupportedSFPs[].Vendor`, `SupportedSFPs[].Type`; value is 1 | Family absent when `SupportedSFPs` is missing/empty, or for link-down snapshots. |
+| `gigahub_optical_sfp_info` | gauge; `vendor`, `type` (bounded supported-module inventory) | `Supported optical module` | `SupportedSFPs[].VendorName`, `SupportedSFPs[].Type`; value is 1 | Family absent when `SupportedSFPs` is missing/empty, or for link-down snapshots. |
 
 GEM ports are sorted by Id and hard-capped at **16** (`GEM_PORT_LIMIT`); excess
 entries are dropped. T-CONTs are sorted by allocation Id and hard-capped at
@@ -125,16 +125,16 @@ metrics.
 
 | Rendered metric | Type; labels (allowed values) | Help | Source field / conversion | Absence semantics |
 |---|---|---|---|---|
-| `gigahub_ethernet_status` | gauge; `interface` = device interface name; `state` = `up`, `down`, `dormant`, or `other` (one-hot) | `Ethernet interface operational status` | `Interfaces[].Status`, case-insensitive bounded mapping | Family absent before first success; one-hot state series are emitted per cached interface. |
+| `gigahub_ethernet_status` | gauge; `interface` = device interface name (`IfcName`, e.g. `eth4`; falls back to `Alias`, then the full XPath `Name`); `state` = `up`, `down`, `dormant`, or `other` (one-hot) | `Ethernet interface operational status` | `Interfaces[].Status`, case-insensitive bounded mapping | Family absent before first success; one-hot state series are emitted per cached interface. |
 | `gigahub_ethernet_enabled` | gauge; `interface` = device interface name | `Whether the Ethernet interface is enabled` | `Interfaces[].Enable` | Absent before first success. |
-| `gigahub_ethernet_speed_mbps` | gauge; `interface` = device interface name | `Current Ethernet interface bit rate in Mbps` | `Interfaces[].CurrentBitRate`; interpreted as Mbps (**unverified** against a live device) | Absent before first success. |
+| `gigahub_ethernet_speed_mbps` | gauge; `interface` = device interface name | `Current Ethernet interface bit rate in Mbps` | `Interfaces[].CurrentBitRate`; interpreted as Mbps (verified `10000` on the UP handoff link) | Absent before first success. |
 | `gigahub_ethernet_duplex_state` | gauge; `interface` = device interface name; `duplex` = `full`, `half`, `auto`, or `other` (one-hot) | `Ethernet interface duplex state` | `Interfaces[].DuplexMode`, case-insensitive bounded mapping | Absent before first success. |
 | `gigahub_ethernet_cable_status` | gauge; `interface` = device interface name; `status` = `ok` or `other` (one-hot) | `Ethernet interface cable status` | `Interfaces[].Diagnostics.CableStatus`, case-insensitive bounded mapping | Absent before first success. |
-| `gigahub_ethernet_handoff` | gauge; `interface` = device interface name | `Whether the Ethernet interface is the configured handoff` | 1 when `Interfaces[].Name` equals configured `handoff_interface` (normally `eth4`), else 0 | Absent before first success; a missing configured handoff emits the other interfaces and logs a warning once. |
-| `gigahub_ethernet_bytes_total` | counter; `interface` = device interface name; `direction` = `sent` or `received` | `Ethernet interface bytes` | `Statistics.BytesSent` / `Statistics.BytesReceived` | For an interface with no `Statistics`, both direction series are absent; other interfaces are unaffected. |
-| `gigahub_ethernet_packets_total` | counter; `interface` = device interface name; `direction` = `sent` or `received` | `Ethernet interface packets` | `Statistics.PacketsSent` / `Statistics.PacketsReceived` | Same per-interface missing-`Statistics` rule. |
-| `gigahub_ethernet_errors_total` | counter; `interface` = device interface name; `direction` = `sent` or `received` | `Ethernet interface errors` | `Statistics.ErrorsSent` / `Statistics.ErrorsReceived` | Same per-interface missing-`Statistics` rule. |
-| `gigahub_ethernet_discards_total` | counter; `interface` = device interface name; `direction` = `sent` or `received` | `Ethernet interface discards` | `Statistics.DiscardsSent` / `Statistics.DiscardsReceived` | Same per-interface missing-`Statistics` rule. |
+| `gigahub_ethernet_handoff` | gauge; `interface` = device interface name | `Whether the Ethernet interface is the configured handoff` | 1 when the interface's identifier (`IfcName`, else `Alias`, else `Name`) equals configured `handoff_interface` (normally `eth4`), else 0 | Absent before first success; a missing configured handoff emits the other interfaces and logs a warning once. |
+| `gigahub_ethernet_bytes_total` | counter; `interface` = device interface name; `direction` = `sent` or `received` | `Ethernet interface bytes` | `Stats.BytesSent` / `Stats.BytesReceived` (device encodes these as decimal strings) | For an interface with no `Stats`, both direction series are absent; other interfaces are unaffected. |
+| `gigahub_ethernet_packets_total` | counter; `interface` = device interface name; `direction` = `sent` or `received` | `Ethernet interface packets` | `Stats.PacketsSent` / `Stats.PacketsReceived` | Same per-interface missing-`Stats` rule. |
+| `gigahub_ethernet_errors_total` | counter; `interface` = device interface name; `direction` = `sent` or `received` | `Ethernet interface errors` | `Stats.ErrorsSent` / `Stats.ErrorsReceived` | Same per-interface missing-`Stats` rule. |
+| `gigahub_ethernet_discards_total` | counter; `interface` = device interface name; `direction` = `sent` or `received` | `Ethernet interface discards` | `Stats.DiscardPacketsSent` / `Stats.DiscardPacketsReceived` | Same per-interface missing-`Stats` rule. |
 
 One `Device/Ethernet` read returns every interface, so non-handoff interfaces
 are not put on a separate lower-frequency schedule.
@@ -143,8 +143,10 @@ are not put on a separate lower-frequency schedule.
 
 **Source XPath:** `Device/Hosts`
 
-The source is a list and may be empty. Host identity fields (`HostName`,
-`IPAddress`, `PhysAddress`, `Layer3Interface`) remain snapshot data only.
+The `Device/Hosts` subtree is an object; the host table is the `Hosts` array
+within it (alongside device metadata the collector ignores) and may be empty.
+Host identity fields (`HostName`, `IPAddress`, `PhysAddress`, `Layer3Interface`)
+remain snapshot data only.
 
 | Rendered metric | Type; labels (allowed values) | Help | Source field / conversion | Absence semantics |
 |---|---|---|---|---|
@@ -173,14 +175,14 @@ snapshot remains in service.
 |---|---|---|---|---|
 | `gigahub_ppp_up` | gauge; none | `Whether the PPP session is connected` | `PPP.Interfaces[0].ConnectionStatus`; 1 iff mapped state is `connected`, else 0 | Absent when the PPP sub-source failed or returned no first interface; also absent until a snapshot containing PPP succeeds. |
 | `gigahub_ppp_status` | gauge; `state` = `connected`, `disconnected`, `connecting`, or `other` (one-hot) | `PPP connection status` | `ConnectionStatus`; bounded case-insensitive mapping | Same PPP sub-source absence rule. |
-| `gigahub_ppp_uptime_seconds` | gauge; none | `PPP session uptime in seconds` | `PPP.Interfaces[0].Uptime`; interpreted as seconds (**unverified** against a live device) | Same PPP sub-source absence rule. |
+| `gigahub_ppp_uptime_seconds` | gauge; none | `PPP session uptime in seconds` | `PPP.Interfaces[0].LastChange`; uptime-relative value as reported by the device | Same PPP sub-source absence rule. |
 | `gigahub_ppp_last_error_state` | gauge; `error` = `none` or `other` (one-hot) | `PPP last connection error` | `PPP.Interfaces[0].LastConnectionError`; `ERROR_NONE` → `none`, all other values → `other` | Same PPP sub-source absence rule. |
-| `gigahub_ppp_session_id` | gauge; none | `PPP session identifier` | `PPP.Interfaces[0].SessionID` | Same PPP sub-source absence rule. |
-| `gigahub_ip_interface_up` | gauge; `interface` = device-reported IP interface name | `Whether an IP interface is up` | `IP.Interfaces[].Name` and `IP.Interfaces[].IPv4Address.Status`; 1 iff status is `UP`, otherwise 0 | Absent when the IP sub-source failed or returned an empty interface list. |
-| `gigahub_dns_servers` | gauge; none | `Number of configured DNS servers` | Count of `DNS.Servers[]` | Absent when the DNS sub-source failed; a successful empty server list emits 0. |
+| `gigahub_ppp_session_id` | gauge; none | `PPP session identifier` | `PPP.Interfaces[0].PPPoE.SessionID` | Same PPP sub-source absence rule. |
+| `gigahub_ip_interface_up` | gauge; `interface` = device-reported IP interface name | `Whether an IP interface is up` | `IP.Interfaces[].Name` and `IP.Interfaces[].Status`; 1 iff status is `UP`, otherwise 0 | Absent when the IP sub-source failed or returned an empty interface list. |
+| `gigahub_dns_servers` | gauge; none | `Number of configured DNS servers` | Count of `DNS.Client.Servers[]` | Absent when the DNS sub-source failed; a successful empty server list emits 0. |
 | `gigahub_nat_port_mappings` | gauge; none | `Number of NAT port mappings` | Count of `NAT.PortMappings[]` | Absent when the NAT sub-source failed; a successful empty list emits 0. |
-| `gigahub_dhcp_pool_size` | gauge; `pool` = non-empty `DHCPv4.Server.Pools[].Alias`, else `Name`, else decimal list index | `DHCP pool address capacity` | `DHCPv4.Server.Pools[].Size` | Absent when the DHCPv4 sub-source failed or returned no pools. |
-| `gigahub_dhcp_pool_leases` | gauge; `pool` = same bounded pool key as `gigahub_dhcp_pool_size` | `DHCP pool active leases` | `DHCPv4.Server.Pools[].Leases` | Absent when the DHCPv4 sub-source failed or returned no pools. |
+| `gigahub_dhcp_pool_size` | gauge; `pool` = non-empty `DHCPv4.Server.Pools[].Alias`, else `Name`, else decimal list index | `DHCP pool address capacity` | Count of IPv4 addresses in the inclusive `DHCPv4.Server.Pools[].MinAddress`..`MaxAddress` range; blank bounds (disabled pool) → 0 | Absent when the DHCPv4 sub-source failed or returned no pools. |
+| `gigahub_dhcp_pool_leases` | gauge; `pool` = same bounded pool key as `gigahub_dhcp_pool_size` | `DHCP pool active leases` | Count of `DHCPv4.Server.Pools[].Clients[]` entries with `Active == true` | Absent when the DHCPv4 sub-source failed or returned no pools. |
 
 ## Exporter self-metrics
 

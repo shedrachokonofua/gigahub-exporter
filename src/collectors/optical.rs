@@ -12,6 +12,7 @@ use prometheus_client::metrics::MetricType;
 use prometheus_client::metrics::counter::ConstCounter;
 use serde::Deserialize;
 
+use super::serde_helpers::u64_flex;
 use super::{Collector, CollectorCtx, CollectorError};
 use crate::error::ErrorClass;
 use crate::outputs::prometheus::CachedSnapshot;
@@ -110,7 +111,7 @@ pub struct OpticalStats {
 pub struct GemPort {
     pub id: u32,
     pub index: u32,
-    pub tcont_index: u32,
+    pub tcont_index: i32,
     pub flow_type: String,
     pub direction: String,
     pub bytes_sent: u64,
@@ -256,7 +257,10 @@ impl OpticalCollector {
             voltage_v: micro(voltage),
             bias_ma: milli(bias),
             alarm: map_alarm(interface.alarm.as_deref().unwrap_or("")),
-            stats: OpticalStats::from(&stats),
+            stats: OpticalStats {
+                last_change: interface.last_change,
+                ..OpticalStats::from(&stats)
+            },
             gem_ports,
             tcont,
             rogue: interface.rogue_onu.as_ref().map(RogueOnu::from),
@@ -724,6 +728,8 @@ struct RawOpticalInterface {
     alias: Option<String>,
     #[serde(rename = "Status")]
     status: String,
+    #[serde(rename = "LastChange", default)]
+    last_change: i64,
     #[serde(rename = "OpticalSignalLevel")]
     optical_signal_level: Option<i64>,
     #[serde(rename = "TransmitOpticalLevel")]
@@ -752,36 +758,37 @@ struct RawOpticalInterface {
 
 #[derive(Clone, Debug, Deserialize)]
 struct RawOpticalStats {
-    #[serde(rename = "BytesSent")]
+    #[serde(rename = "BytesSent", deserialize_with = "u64_flex")]
     bytes_sent: u64,
-    #[serde(rename = "BytesReceived")]
+    #[serde(rename = "BytesReceived", deserialize_with = "u64_flex")]
     bytes_received: u64,
-    #[serde(rename = "PacketsSent")]
+    #[serde(rename = "PacketsSent", deserialize_with = "u64_flex")]
     packets_sent: u64,
-    #[serde(rename = "PacketsReceived")]
+    #[serde(rename = "PacketsReceived", deserialize_with = "u64_flex")]
     packets_received: u64,
-    #[serde(rename = "ErrorsSent")]
+    #[serde(rename = "ErrorsSent", deserialize_with = "u64_flex")]
     errors_sent: u64,
-    #[serde(rename = "ErrorsReceived")]
+    #[serde(rename = "ErrorsReceived", deserialize_with = "u64_flex")]
     errors_received: u64,
-    #[serde(rename = "DiscardChecksumReceived")]
+    #[serde(rename = "DiscardChecksumReceived", deserialize_with = "u64_flex")]
     discard_checksum_received: u64,
-    #[serde(rename = "DiscardSequenceNumberReceived")]
+    #[serde(
+        rename = "DiscardSequenceNumberReceived",
+        deserialize_with = "u64_flex"
+    )]
     discard_sequence_number_received: u64,
-    #[serde(rename = "UnicastSent")]
+    #[serde(rename = "UnicastPacketsSent", deserialize_with = "u64_flex")]
     unicast_sent: u64,
-    #[serde(rename = "UnicastReceived")]
+    #[serde(rename = "UnicastPacketsReceived", deserialize_with = "u64_flex")]
     unicast_received: u64,
-    #[serde(rename = "MulticastSent")]
+    #[serde(rename = "MulticastPacketsSent", deserialize_with = "u64_flex")]
     multicast_sent: u64,
-    #[serde(rename = "MulticastReceived")]
+    #[serde(rename = "MulticastPacketsReceived", deserialize_with = "u64_flex")]
     multicast_received: u64,
-    #[serde(rename = "BroadcastSent")]
+    #[serde(rename = "BroadcastPacketsSent", deserialize_with = "u64_flex")]
     broadcast_sent: u64,
-    #[serde(rename = "BroadcastReceived")]
+    #[serde(rename = "BroadcastPacketsReceived", deserialize_with = "u64_flex")]
     broadcast_received: u64,
-    #[serde(rename = "LastChange")]
-    last_change: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -799,22 +806,22 @@ struct RawGemPort {
     #[serde(rename = "Index")]
     index: u32,
     #[serde(rename = "TcontIndex")]
-    tcont_index: u32,
+    tcont_index: i32,
     #[serde(rename = "FlowType")]
     flow_type: String,
     #[serde(rename = "Direction")]
     direction: String,
-    #[serde(rename = "BytesSent")]
+    #[serde(rename = "BytesSent", deserialize_with = "u64_flex")]
     bytes_sent: u64,
-    #[serde(rename = "BytesReceived")]
+    #[serde(rename = "BytesReceived", deserialize_with = "u64_flex")]
     bytes_received: u64,
-    #[serde(rename = "PacketsSent")]
+    #[serde(rename = "PacketsSent", deserialize_with = "u64_flex")]
     packets_sent: u64,
-    #[serde(rename = "PacketsReceived")]
+    #[serde(rename = "PacketsReceived", deserialize_with = "u64_flex")]
     packets_received: u64,
-    #[serde(rename = "DiscardedPacketsSent")]
+    #[serde(rename = "DiscardedPacketsSent", deserialize_with = "u64_flex")]
     discarded_packets_sent: u64,
-    #[serde(rename = "DiscardedPacketsReceived")]
+    #[serde(rename = "DiscardedPacketsReceived", deserialize_with = "u64_flex")]
     discarded_packets_received: u64,
 }
 
@@ -822,7 +829,7 @@ struct RawGemPort {
 struct RawTcont {
     #[serde(rename = "AllocId")]
     alloc_id: u32,
-    #[serde(rename = "GemPacketsSent")]
+    #[serde(rename = "GemPacketsSent", deserialize_with = "u64_flex")]
     gem_packets_sent: u64,
     #[serde(rename = "Index")]
     index: u32,
@@ -854,7 +861,7 @@ struct RawCatv {
 
 #[derive(Debug, Deserialize)]
 struct RawSfp {
-    #[serde(rename = "Vendor")]
+    #[serde(rename = "VendorName")]
     vendor: String,
     #[serde(rename = "Type")]
     kind: String,
@@ -877,7 +884,8 @@ impl From<&RawOpticalStats> for OpticalStats {
             multicast_received: value.multicast_received,
             broadcast_sent: value.broadcast_sent,
             broadcast_received: value.broadcast_received,
-            last_change: value.last_change,
+            // Sourced from the interface-level LastChange by the caller.
+            last_change: 0,
         }
     }
 }

@@ -352,13 +352,12 @@ async fn test_optical_collector_cardinality_caps() {
                     "ErrorsReceived": 0,
                     "DiscardChecksumReceived": 0,
                     "DiscardSequenceNumberReceived": 0,
-                    "UnicastSent": 10,
-                    "UnicastReceived": 10,
-                    "MulticastSent": 0,
-                    "MulticastReceived": 0,
-                    "BroadcastSent": 0,
-                    "BroadcastReceived": 0,
-                    "LastChange": 100
+                    "UnicastPacketsSent": 10,
+                    "UnicastPacketsReceived": 10,
+                    "MulticastPacketsSent": 0,
+                    "MulticastPacketsReceived": 0,
+                    "BroadcastPacketsSent": 0,
+                    "BroadcastPacketsReceived": 0
                 },
                 "PonStats": {
                     "GemPorts": gem_ports,
@@ -610,7 +609,7 @@ async fn test_hosts_collector_success() {
 #[tokio::test]
 async fn test_hosts_collector_empty_list_succeeds() {
     let (ctx, client, mut registry) = setup_ctx();
-    client.with_value("Device/Hosts", json!([]));
+    client.with_value("Device/Hosts", json!({"Hosts": []}));
     let collector = HostsCollector::new(Duration::from_secs(300), Duration::from_secs(30));
     collector.run_cycle(&ctx).await.unwrap();
     registry.register_collector(Box::new(collector.clone()));
@@ -626,12 +625,14 @@ async fn test_hosts_collector_malformed_fails() {
     // Missing PhysAddress (mac)
     client.with_value(
         "Device/Hosts",
-        json!([
-            {
-                "HostName": "broken-host",
-                "IPAddress": "192.168.2.100"
-            }
-        ]),
+        json!({
+            "Hosts": [
+                {
+                    "HostName": "broken-host",
+                    "IPAddress": "192.168.2.100"
+                }
+            ]
+        }),
     );
     let collector = HostsCollector::new(Duration::from_secs(300), Duration::from_secs(30));
     let err = collector.run_cycle(&ctx).await.unwrap_err();

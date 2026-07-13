@@ -13,6 +13,7 @@ use prometheus_client::metrics::counter::ConstCounter;
 use prometheus_client::metrics::gauge::ConstGauge;
 use serde::Deserialize;
 
+use crate::collectors::serde_helpers::u64_flex;
 use crate::collectors::{Collector as CollectorTrait, CollectorCtx, CollectorError};
 use crate::error::ErrorClass;
 use crate::outputs::prometheus::CachedSnapshot;
@@ -76,6 +77,10 @@ struct EthernetResponse {
 struct EthernetInterfaceResponse {
     #[serde(rename = "Name")]
     name: String,
+    #[serde(rename = "Alias", default)]
+    alias: String,
+    #[serde(rename = "IfcName", default)]
+    ifc_name: String,
     #[serde(rename = "Status")]
     status: String,
     #[serde(rename = "Enable")]
@@ -90,7 +95,7 @@ struct EthernetInterfaceResponse {
     mac: String,
     #[serde(rename = "Role")]
     role: String,
-    #[serde(rename = "Statistics")]
+    #[serde(rename = "Stats")]
     stats: Option<EthernetStatsResponse>,
 }
 
@@ -102,21 +107,21 @@ struct EthernetDiagnostics {
 
 #[derive(Debug, Deserialize)]
 struct EthernetStatsResponse {
-    #[serde(rename = "BytesSent")]
+    #[serde(rename = "BytesSent", deserialize_with = "u64_flex")]
     bytes_sent: u64,
-    #[serde(rename = "BytesReceived")]
+    #[serde(rename = "BytesReceived", deserialize_with = "u64_flex")]
     bytes_received: u64,
-    #[serde(rename = "PacketsSent")]
+    #[serde(rename = "PacketsSent", deserialize_with = "u64_flex")]
     packets_sent: u64,
-    #[serde(rename = "PacketsReceived")]
+    #[serde(rename = "PacketsReceived", deserialize_with = "u64_flex")]
     packets_received: u64,
-    #[serde(rename = "ErrorsSent")]
+    #[serde(rename = "ErrorsSent", deserialize_with = "u64_flex")]
     errors_sent: u64,
-    #[serde(rename = "ErrorsReceived")]
+    #[serde(rename = "ErrorsReceived", deserialize_with = "u64_flex")]
     errors_received: u64,
-    #[serde(rename = "DiscardsSent")]
+    #[serde(rename = "DiscardPacketsSent", deserialize_with = "u64_flex")]
     discards_sent: u64,
-    #[serde(rename = "DiscardsReceived")]
+    #[serde(rename = "DiscardPacketsReceived", deserialize_with = "u64_flex")]
     discards_received: u64,
 }
 
@@ -135,7 +140,16 @@ impl From<EthernetResponse> for EthernetSnapshot {
 impl From<EthernetInterfaceResponse> for EthernetInterface {
     fn from(response: EthernetInterfaceResponse) -> Self {
         Self {
-            name: response.name,
+            // Prefer the Unix-style IfcName (eth0..eth4) as the stable interface
+            // identifier and label; fall back to Alias (PHYn), then the full
+            // XPath Name. The configured handoff_interface matches this value.
+            name: if !response.ifc_name.is_empty() {
+                response.ifc_name
+            } else if !response.alias.is_empty() {
+                response.alias
+            } else {
+                response.name
+            },
             status: response.status,
             enabled: response.enabled,
             bit_rate_mbps: response.bit_rate_mbps,

@@ -6,6 +6,7 @@ pub mod gpon;
 pub mod hosts;
 pub mod optical;
 pub mod selfview;
+pub mod serde_helpers;
 
 use std::sync::Arc;
 use std::time::Duration;

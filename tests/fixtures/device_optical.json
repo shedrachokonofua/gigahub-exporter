@@ -1,8 +1,10 @@
 {
     "Interfaces": [{
-        "Name": "veip0",
+        "Name": "Device/Optical/Interfaces/Interface[OPTICAL0]",
         "Alias": "OPTICAL0",
+        "IfcName": "veip0",
         "Status": "UP",
+        "LastChange": 100,
         "OpticalSignalLevel": -22518,
         "TransmitOpticalLevel": 4610,
         "Temperature": 40472,
@@ -10,31 +12,30 @@
         "BIASCurrent": 16926,
         "Alarm": "NONE",
         "Stats": {
-            "BytesSent": 1234567890,
-            "BytesReceived": 9876543210,
+            "BytesSent": "1234567890",
+            "BytesReceived": "9876543210",
             "PacketsSent": 100000,
             "PacketsReceived": 200000,
             "ErrorsSent": 0,
             "ErrorsReceived": 0,
             "DiscardChecksumReceived": 0,
             "DiscardSequenceNumberReceived": 0,
-            "UnicastSent": 95000,
-            "UnicastReceived": 190000,
-            "MulticastSent": 1000,
-            "MulticastReceived": 5000,
-            "BroadcastSent": 4000,
-            "BroadcastReceived": 5000,
-            "LastChange": 100
+            "UnicastPacketsSent": 95000,
+            "UnicastPacketsReceived": 190000,
+            "MulticastPacketsSent": 1000,
+            "MulticastPacketsReceived": 5000,
+            "BroadcastPacketsSent": 4000,
+            "BroadcastPacketsReceived": 5000
         },
         "PonStats": {
             "GemPorts": [
-                {"Id": 1024, "Index": 0, "TcontIndex": 0, "FlowType": "OMCI", "Direction": "BIDIRECTION", "BytesSent": 100000, "BytesReceived": 200000, "PacketsSent": 500, "PacketsReceived": 600, "DiscardedPacketsSent": 0, "DiscardedPacketsReceived": 0},
-                {"Id": 1025, "Index": 1, "TcontIndex": 0, "FlowType": "OMCI", "Direction": "BIDIRECTION", "BytesSent": 110000, "BytesReceived": 210000, "PacketsSent": 510, "PacketsReceived": 610, "DiscardedPacketsSent": 1, "DiscardedPacketsReceived": 0},
-                {"Id": 1026, "Index": 2, "TcontIndex": 0, "FlowType": "OMCI", "Direction": "BIDIRECTION", "BytesSent": 120000, "BytesReceived": 220000, "PacketsSent": 520, "PacketsReceived": 620, "DiscardedPacketsSent": 0, "DiscardedPacketsReceived": 1},
-                {"Id": 1027, "Index": 3, "TcontIndex": 0, "FlowType": "OMCI", "Direction": "BIDIRECTION", "BytesSent": 130000, "BytesReceived": 230000, "PacketsSent": 530, "PacketsReceived": 630, "DiscardedPacketsSent": 0, "DiscardedPacketsReceived": 0},
-                {"Id": 1028, "Index": 4, "TcontIndex": 0, "FlowType": "OMCI", "Direction": "BIDIRECTION", "BytesSent": 140000, "BytesReceived": 240000, "PacketsSent": 540, "PacketsReceived": 640, "DiscardedPacketsSent": 0, "DiscardedPacketsReceived": 0},
-                {"Id": 1029, "Index": 5, "TcontIndex": 0, "FlowType": "OMCI", "Direction": "BIDIRECTION", "BytesSent": 150000, "BytesReceived": 250000, "PacketsSent": 550, "PacketsReceived": 650, "DiscardedPacketsSent": 0, "DiscardedPacketsReceived": 0},
-                {"Id": 1030, "Index": 6, "TcontIndex": 0, "FlowType": "OMCI", "Direction": "BIDIRECTION", "BytesSent": 160000, "BytesReceived": 260000, "PacketsSent": 560, "PacketsReceived": 660, "DiscardedPacketsSent": 0, "DiscardedPacketsReceived": 0}
+                {"Id": 1024, "Index": 0, "TcontIndex": 0, "FlowType": "OMCI", "Direction": "BIDIRECTION", "BytesSent": "100000", "BytesReceived": "200000", "PacketsSent": 500, "PacketsReceived": 600, "DiscardedPacketsSent": 0, "DiscardedPacketsReceived": 0},
+                {"Id": 1025, "Index": 1, "TcontIndex": 0, "FlowType": "OMCI", "Direction": "BIDIRECTION", "BytesSent": "110000", "BytesReceived": "210000", "PacketsSent": 510, "PacketsReceived": 610, "DiscardedPacketsSent": 1, "DiscardedPacketsReceived": 0},
+                {"Id": 1026, "Index": 2, "TcontIndex": 0, "FlowType": "OMCI", "Direction": "BIDIRECTION", "BytesSent": "120000", "BytesReceived": "220000", "PacketsSent": 520, "PacketsReceived": 620, "DiscardedPacketsSent": 0, "DiscardedPacketsReceived": 1},
+                {"Id": 1027, "Index": 3, "TcontIndex": 0, "FlowType": "OMCI", "Direction": "BIDIRECTION", "BytesSent": "130000", "BytesReceived": "230000", "PacketsSent": 530, "PacketsReceived": 630, "DiscardedPacketsSent": 0, "DiscardedPacketsReceived": 0},
+                {"Id": 1028, "Index": 4, "TcontIndex": 0, "FlowType": "OMCI", "Direction": "BIDIRECTION", "BytesSent": "140000", "BytesReceived": "240000", "PacketsSent": 540, "PacketsReceived": 640, "DiscardedPacketsSent": 0, "DiscardedPacketsReceived": 0},
+                {"Id": 1029, "Index": 5, "TcontIndex": 0, "FlowType": "OMCI", "Direction": "BIDIRECTION", "BytesSent": "150000", "BytesReceived": "250000", "PacketsSent": 550, "PacketsReceived": 650, "DiscardedPacketsSent": 0, "DiscardedPacketsReceived": 0},
+                {"Id": 65534, "Index": 6, "TcontIndex": -1, "FlowType": "OMCI", "Direction": "BIDIRECTION", "BytesSent": "160000", "BytesReceived": "260000", "PacketsSent": 560, "PacketsReceived": 660, "DiscardedPacketsSent": 0, "DiscardedPacketsReceived": 0}
             ],
             "Tconts": [
                 {"AllocId": 16384, "GemPacketsSent": 3500, "Index": 0}
@@ -43,8 +44,8 @@
         "RogueOnu": {"RogueOnuDetectionEnable": false, "RogueOnuStatus": "NO_ROGUE", "RogueOnuCount": 0, "RogueOnuOccurrences": []},
         "CATV": {"Status": "OFF", "RfRxOpticalPower": 0, "RfVoltage": 0, "Alarm": "NONE"},
         "SupportedSFPs": [
-            {"Vendor": "MACOM", "Type": "GPON"},
-            {"Vendor": "MACOM", "Type": "XGSPON"}
+            {"VendorName": "MACOM", "PartNumber": "M02099", "Type": "GPON"},
+            {"VendorName": "MACOM", "PartNumber": "M02180", "Type": "XGSPON"}
         ],
         "LastStatsReset": 1000
     }]

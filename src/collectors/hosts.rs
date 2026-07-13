@@ -92,10 +92,24 @@ impl HostsCollector {
             .get_value(XPATH)
             .await
             .map_err(CollectorError::from_device)?;
-        serde_json::from_value::<Vec<Host>>(value)
-            .map(|_| ())
-            .map_err(|error| CollectorError::new(ErrorClass::Parse, format!("{XPATH}: {error}")))
+        parse_hosts(value).map(|_| ())
     }
+}
+
+/// Wire shape for `Device/Hosts`: the host table lives under a `Hosts` key
+/// alongside device metadata (`MaxHosts`, sweep state) that this collector
+/// ignores.
+#[derive(Debug, Deserialize)]
+struct HostsResponse {
+    #[serde(rename = "Hosts", default)]
+    hosts: Vec<Host>,
+}
+
+/// Parse the `Device/Hosts` value subtree into the host list.
+fn parse_hosts(value: serde_json::Value) -> Result<Vec<Host>, CollectorError> {
+    serde_json::from_value::<HostsResponse>(value)
+        .map(|response| response.hosts)
+        .map_err(|error| CollectorError::new(ErrorClass::Parse, format!("{XPATH}: {error}")))
 }
 
 #[async_trait]
@@ -118,8 +132,7 @@ impl CollectorTrait for HostsCollector {
             .get_value(XPATH)
             .await
             .map_err(CollectorError::from_device)?;
-        let hosts = serde_json::from_value::<Vec<Host>>(value)
-            .map_err(|error| CollectorError::new(ErrorClass::Parse, format!("{XPATH}: {error}")))?;
+        let hosts = parse_hosts(value)?;
         // A successful empty list is meaningful: it replaces a prior list and
         // consequently renders all host gauges as zero.
         self.snapshot.store_at(ctx.clock.monotonic(), hosts);

@@ -1,1 +1,37 @@
-{"Server": {"Pools": [{"Alias": "lan-pool", "Size": 254, "Leases": 3}, {"Alias": "dmz-pool", "Size": 126, "Leases": 1}, {"Alias": "iot-pool", "Size": 62, "Leases": 0}]}}
+{
+    "Server": {
+        "Pools": [
+            {
+                "Alias": "lan-pool",
+                "Enable": true,
+                "Status": "ENABLED",
+                "MinAddress": "192.168.2.1",
+                "MaxAddress": "192.168.2.254",
+                "Clients": [
+                    {"Alias": "client-0", "Active": true},
+                    {"Alias": "client-1", "Active": true},
+                    {"Alias": "client-2", "Active": true},
+                    {"Alias": "client-3", "Active": false}
+                ]
+            },
+            {
+                "Alias": "dmz-pool",
+                "Enable": true,
+                "Status": "ENABLED",
+                "MinAddress": "192.168.3.1",
+                "MaxAddress": "192.168.3.126",
+                "Clients": [
+                    {"Alias": "client-0", "Active": true}
+                ]
+            },
+            {
+                "Alias": "iot-pool",
+                "Enable": false,
+                "Status": "DISABLED",
+                "MinAddress": "",
+                "MaxAddress": "",
+                "Clients": []
+            }
+        ]
+    }
+}

@@ -28,6 +28,31 @@ Initial implementation: a read-only Prometheus exporter for the Bell GigaHub
 - Docs (`docs/metrics.md`), annotated example config, Nix flake (package +
   devShell), `deny.toml`, GitLab CI, and an RSS/scrape-latency smoke script.
 
+### Fixed
+
+Wire contract corrected against a live Bell GigaHub (firmware 2.14.2); all
+fixtures and DTOs are now verified rather than hand-authored:
+
+- Accept the device's action/callback-level success code `16777238`
+  (`XMO_NO_ERR`) in addition to the reply-level `16777216`; every `getValue`
+  was previously misclassified as a device error.
+- Unwrap the xpath's trailing segment from `parameters.value` (the device wraps
+  the subtree under its leaf key, e.g. `Device/Optical/G988` → `{"G988": …}`).
+- Decode large byte/packet counters encoded as JSON strings (optical/ethernet
+  `Stats`, GEM ports) via a shared `u64_flex` deserializer.
+- Optical: `Stats` cast counters are `{Unicast,Multicast,Broadcast}PacketsSent/
+  Received`; last-change is the interface-level `LastChange`; SFP identity is
+  `VendorName`/`Type`; `GemPorts[].TcontIndex` may be `-1`.
+- Ethernet: statistics live under `Stats` (not `Statistics`) with
+  `DiscardPacketsSent/Received`; the interface label and `handoff_interface`
+  match now key on `IfcName` (e.g. `eth4`), falling back to `Alias` then `Name`.
+- Hosts: the `Device/Hosts` subtree is an object; the host table is its `Hosts`
+  array.
+- Selfview: PPP uptime is the interface `LastChange` and session id is
+  `PPPoE.SessionID`; IP interface status is the interface-level `Status`; DNS
+  servers are under `Client.Servers`; DHCP pool size is derived from the
+  `MinAddress`..`MaxAddress` range and leases from active `Clients`.
+
 ### Security
 
 - PPP credentials reported by the device are never captured or exported.

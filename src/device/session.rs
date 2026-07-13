@@ -309,7 +309,7 @@ impl SessionManager {
         .await;
 
         match body_bytes {
-            Ok(Ok(bytes)) => match protocol::parse_get_value_reply(&bytes) {
+            Ok(Ok(bytes)) => match protocol::parse_get_value_reply(&bytes, xpath) {
                 Ok(v) => (Ok(v), generation),
                 Err(e) => (Err(e), generation),
             },

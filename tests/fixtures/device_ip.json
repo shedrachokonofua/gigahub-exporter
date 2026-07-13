@@ -1,1 +1,8 @@
-{"Interfaces": [{"Name": "wan0", "IPv4Address": {"Address": "192.168.2.1", "Status": "UP"}}, {"Name": "veip0", "IPv4Address": {"Address": "10.0.0.1", "Status": "UP"}}, {"Name": "br1", "IPv4Address": {"Address": "192.168.2.1", "Status": "UP"}}, {"Name": "eth4", "IPv4Address": {"Address": "192.168.2.1", "Status": "UP"}}, {"Name": "wl0", "IPv4Address": {"Address": "192.168.2.1", "Status": "DOWN"}}, {"Name": "lo", "IPv4Address": {"Address": "127.0.0.1", "Status": "UP"}}]}
+{
+    "Interfaces": [
+        {"Name": "Device/IP/Interfaces/Interface[IP_BR_LAN]", "Status": "UP", "IPv4Enable": true, "IPv4Addresses": [{"IPAddress": "192.168.2.1", "Status": "ENABLED"}]},
+        {"Name": "Device/IP/Interfaces/Interface[IP_DATA]", "Status": "UP", "IPv4Enable": true, "IPv4Addresses": [{"IPAddress": "10.0.0.1", "Status": "ENABLED"}]},
+        {"Name": "Device/IP/Interfaces/Interface[IP_BR_GUEST]", "Status": "LOWERLAYERDOWN", "IPv4Enable": true, "IPv4Addresses": [{"IPAddress": "192.168.5.1", "Status": "ENABLED"}]},
+        {"Name": "Device/IP/Interfaces/Interface[IP_SERVICES]", "Status": "UP", "IPv4Enable": true, "IPv4Addresses": [{"IPAddress": "192.168.2.1", "Status": "ENABLED"}]}
+    ]
+}

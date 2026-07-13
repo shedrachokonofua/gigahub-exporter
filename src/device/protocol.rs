@@ -12,11 +12,15 @@ pub const ENDPOINT_PATH: &str = "/cgi/json-req";
 pub const HASH_SUFFIX: &str = ":JSON:/cgi/json-req";
 
 // ---------------------------------------------------------------------------
-// Error classification constants (unverified — confirm on device)
+// Error classification constants (verified against Sagemcom F@st 5690,
+// firmware 2.14.2, on-device capture 2026-07-13)
 // ---------------------------------------------------------------------------
 
-const SUCCESS_CODES: &[i64] = &[16777216];
-const SUCCESS_DESCRIPTIONS: &[&str] = &["XMO_REQUEST_NO_ERR"];
+// Reply-level success is `16777216`/`XMO_REQUEST_NO_ERR`; action- and
+// callback-level success is `16777238`/`XMO_NO_ERR`. The device returns the
+// latter on every successful action, so both must be accepted.
+const SUCCESS_CODES: &[i64] = &[16777216, 16777238];
+const SUCCESS_DESCRIPTIONS: &[&str] = &["XMO_REQUEST_NO_ERR", "XMO_NO_ERR"];
 const AUTH_ERROR_SUBSTRINGS: &[&str] = &["AUTH", "SESSION"];
 
 // ---------------------------------------------------------------------------
@@ -181,8 +185,15 @@ pub fn parse_login_reply(body: &[u8]) -> Result<LoginReply, DeviceError> {
     })
 }
 
-/// Parse the getValue reply body. Returns the parameters.value subtree.
-pub fn parse_get_value_reply(body: &[u8]) -> Result<Value, DeviceError> {
+/// Parse the getValue reply body. Returns the `parameters.value` subtree with
+/// the xpath's trailing segment unwrapped.
+///
+/// The device wraps the requested subtree under its leaf key: a read of
+/// `Device/Optical/G988` returns `value = {"G988": {...}}`. Collectors expect
+/// the bare subtree, so the leaf is stripped here (the sole owner of wire
+/// shape). If the leaf key is absent — a future firmware returning the bare
+/// subtree — the value passes through unchanged.
+pub fn parse_get_value_reply(body: &[u8], xpath: &str) -> Result<Value, DeviceError> {
     let v: Value = serde_json::from_slice(body)
         .map_err(|_| DeviceError::Parse("malformed getValue reply JSON"))?;
 
@@ -216,10 +227,18 @@ pub fn parse_get_value_reply(body: &[u8]) -> Result<Value, DeviceError> {
         "missing parameters in getValue callback",
     ))?;
 
-    let value = params
+    let mut value = params
         .get("value")
         .cloned()
         .ok_or(DeviceError::Parse("missing value in getValue parameters"))?;
+
+    // Unwrap the xpath's trailing segment when the device wrapped the subtree
+    // under it (the observed shape). Absent leaf key → pass through.
+    if let Some(leaf) = xpath.rsplit('/').next()
+        && let Some(inner) = value.get_mut(leaf)
+    {
+        value = inner.take();
+    }
 
     Ok(value)
 }
@@ -406,23 +425,28 @@ mod tests {
 
     #[test]
     fn parse_get_value_reply_success() {
+        // Verified wire shape: action/callback success is 16777238/XMO_NO_ERR
+        // and value is wrapped under the xpath's trailing segment.
         let reply = json!({
             "reply": {
                 "uid": 0, "id": 1,
                 "error": {"code": 16777216, "description": "XMO_REQUEST_NO_ERR"},
                 "actions": [{
-                    "uid": 0, "id": 0,
-                    "error": {"code": 16777216, "description": "XMO_REQUEST_NO_ERR"},
+                    "uid": 1, "id": 0,
+                    "error": {"code": 16777238, "description": "XMO_NO_ERR"},
                     "callbacks": [{
-                        "uid": 0, "result": {"id":0,"nonce":""}, "xpath": "Device/Info",
-                        "parameters": {"value": {"ModelName": "5690"}}
+                        "uid": 1, "result": {"code": 16777238, "description": "XMO_NO_ERR"},
+                        "xpath": "Device/DeviceInfo",
+                        "parameters": {"value": {"DeviceInfo": {"ModelName": "5690"}}}
                     }]
                 }]
             }
         });
         let body = reply.to_string();
-        let result = parse_get_value_reply(body.as_bytes()).unwrap();
+        let result = parse_get_value_reply(body.as_bytes(), "Device/DeviceInfo").unwrap();
+        // Leaf segment unwrapped: bare subtree, no "DeviceInfo" wrapper.
         assert_eq!(result["ModelName"], "5690");
+        assert!(result.get("DeviceInfo").is_none());
     }
 
     #[test]
@@ -444,7 +468,7 @@ mod tests {
             "/tests/fixtures/wire_getvalue_reply.json"
         ))
         .unwrap();
-        let result = parse_get_value_reply(&body).unwrap();
+        let result = parse_get_value_reply(&body, "Device/DeviceInfo").unwrap();
         assert_eq!(result["ModelName"], "5690");
     }
 
@@ -455,7 +479,7 @@ mod tests {
             "/tests/fixtures/wire_auth_error_reply.json"
         ))
         .unwrap();
-        let err = parse_get_value_reply(&body).unwrap_err();
+        let err = parse_get_value_reply(&body, "Device/DeviceInfo").unwrap_err();
         assert!(matches!(err, DeviceError::Session));
     }
 
@@ -514,7 +538,7 @@ mod tests {
             }
         });
         let body = reply.to_string();
-        let err = parse_get_value_reply(body.as_bytes()).unwrap_err();
+        let err = parse_get_value_reply(body.as_bytes(), "Device/DeviceInfo").unwrap_err();
         assert!(matches!(err, DeviceError::Session));
     }
 }
