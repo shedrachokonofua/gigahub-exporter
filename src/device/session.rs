@@ -57,13 +57,14 @@ impl SessionManager {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         client: Client,
+        scheme: &str,
         address: &str,
         creds: Credentials,
         metrics: SessionMetrics,
         clock: Arc<dyn Clock>,
         request_timeout: Duration,
     ) -> Self {
-        let base_url = format!("http://{address}{}", protocol::ENDPOINT_PATH);
+        let base_url = format!("{scheme}://{address}{}", protocol::ENDPOINT_PATH);
         Self {
             inner: Mutex::new(Inner {
                 state: None,

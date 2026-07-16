@@ -41,6 +41,16 @@ pub struct DeviceConfig {
     pub request_timeout: Duration,
     #[serde(default = "default_max_concurrent")]
     pub max_concurrent_requests: u8,
+    /// Transport scheme: `"http"` (default) or `"https"` (REQ 3.8).
+    #[serde(default = "default_scheme")]
+    pub scheme: String,
+    /// Accept the device's self-signed TLS certificate. The GigaHub's cert
+    /// (`CN=self-signedkey`) can never pass hostname verification, so HTTPS
+    /// against this device requires opting into encryption-without-
+    /// authentication. Only meaningful (and only accepted) with
+    /// `scheme = "https"`.
+    #[serde(default)]
+    pub tls_accept_invalid_certs: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -243,6 +253,10 @@ fn default_interval_5m() -> Duration {
 
 fn default_interval_2m() -> Duration {
     Duration::from_secs(120)
+}
+
+fn default_scheme() -> String {
+    "http".to_string()
 }
 
 fn default_handoff() -> String {
@@ -513,6 +527,17 @@ fn validate(config: &Config) -> Result<(), ConfigError> {
         errs.push(format!(
             "device.address '{addr}' is not a valid host[:port]"
         ));
+    }
+
+    // device.scheme — http or https (REQ 3.8)
+    match config.device.scheme.as_str() {
+        "http" | "https" => {}
+        other => errs.push(format!(
+            "device.scheme must be \"http\" or \"https\", got '{other}'"
+        )),
+    }
+    if config.device.tls_accept_invalid_certs && config.device.scheme != "https" {
+        errs.push("device.tls_accept_invalid_certs requires device.scheme = \"https\"".to_string());
     }
 
     // server.listen — must not be unspecified
@@ -806,6 +831,52 @@ password_file = "/tmp/p"
         assert!(
             msgs.contains("unspecified") || msgs.contains("loopback"),
             "expected unspecified/loopback in: {msgs}"
+        );
+    }
+
+    #[test]
+    fn scheme_defaults_to_http_with_tls_knob_off() {
+        let (_dir, path) = temp_config(&minimal_config());
+        let config = load(&path).unwrap();
+        assert_eq!(config.device.scheme, "http");
+        assert!(!config.device.tls_accept_invalid_certs);
+    }
+
+    #[test]
+    fn accepts_https_scheme() {
+        let toml = minimal_config().replace(
+            "address = \"192.168.2.1\"",
+            "address = \"192.168.2.1\"\nscheme = \"https\"\ntls_accept_invalid_certs = true",
+        );
+        let (_dir, path) = temp_config(&toml);
+        let config = load(&path).unwrap();
+        assert_eq!(config.device.scheme, "https");
+        assert!(config.device.tls_accept_invalid_certs);
+    }
+
+    #[test]
+    fn rejects_bogus_scheme() {
+        let toml = minimal_config().replace(
+            "address = \"192.168.2.1\"",
+            "address = \"192.168.2.1\"\nscheme = \"ftp\"",
+        );
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        assert!(err.errors.iter().any(|e| e.contains("device.scheme")));
+    }
+
+    #[test]
+    fn rejects_tls_knob_with_http_scheme() {
+        let toml = minimal_config().replace(
+            "address = \"192.168.2.1\"",
+            "address = \"192.168.2.1\"\ntls_accept_invalid_certs = true",
+        );
+        let (_dir, path) = temp_config(&toml);
+        let err = load(&path).unwrap_err();
+        assert!(
+            err.errors
+                .iter()
+                .any(|e| e.contains("tls_accept_invalid_certs"))
         );
     }
 

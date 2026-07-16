@@ -75,7 +75,9 @@ async fn e2e_staleness_serves_last_known_good_and_flips_up() {
         move |m, c| {
             Arc::new(
                 HttpDeviceClient::new(
+                    "http",
                     &stub_addr_c,
+                    false,
                     common::make_creds(),
                     m.session_metrics(),
                     m.clone(),

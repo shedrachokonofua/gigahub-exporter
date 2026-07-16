@@ -157,7 +157,9 @@ fn build_client(
         }
     }
     let client = gigahub_exporter::device::http::HttpDeviceClient::new(
+        &config.device.scheme,
         &config.device.address,
+        config.device.tls_accept_invalid_certs,
         creds,
         self_metrics.session_metrics(),
         self_metrics.clone(),

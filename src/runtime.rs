@@ -257,7 +257,12 @@ async fn device_gate(
     client: &Arc<dyn crate::device::DeviceClient>,
     _clock: &Arc<dyn Clock>,
 ) {
-    let host_port = crate::config::normalize_host_port(&config.device.address, 80);
+    let default_port: u16 = if config.device.scheme == "https" {
+        443
+    } else {
+        80
+    };
+    let host_port = crate::config::normalize_host_port(&config.device.address, default_port);
 
     let tcp_probe = client.requires_tcp_probe();
     let mut attempts = 0u32;

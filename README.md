@@ -109,8 +109,10 @@ optical calibration gate all pass (`gigahub-exporter check` exits 0), and a live
 `/metrics` scrape renders every family with real values. Fixtures and DTOs were
 corrected to the verified wire shape (see `CHANGELOG.md`). `UpTime` (seconds)
 and `MemoryStatus` (KB) are confirmed; `LastStatsReset` units remain unverified.
-Remaining Aether-side tasks: the HTTPS transport (port 443 is open — REQ §3.8),
-probe-to-ship expansion endpoints, and soak; see `REQUIREMENTS.md` §Verification.
+Remaining Aether-side tasks: probe-to-ship expansion endpoints and soak; see
+`REQUIREMENTS.md` §Verification. HTTPS transport (REQ §3.8) is supported via
+`[device] scheme = "https"` + `tls_accept_invalid_certs` (the device cert is
+self-signed, so verification cannot succeed; the knob buys confidentiality).
 
 ## License
 

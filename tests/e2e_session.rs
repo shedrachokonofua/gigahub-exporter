@@ -66,7 +66,9 @@ async fn e2e_session_transparent_reauth_recovers_cycle() {
         move |m, c| {
             Arc::new(
                 HttpDeviceClient::new(
+                    "http",
                     &stub_addr_c,
+                    false,
                     common::make_creds(),
                     m.session_metrics(),
                     m.clone(),

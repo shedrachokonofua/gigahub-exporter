@@ -78,6 +78,7 @@ async fn session_login_and_get_value() {
     let creds = make_creds("admin", "secret");
     let session = SessionManager::new(
         http_client(),
+        "http",
         &addr,
         creds,
         test_metrics(),
@@ -111,6 +112,7 @@ async fn session_reauth_on_expiry() {
     let creds = make_creds("admin", "secret");
     let session = SessionManager::new(
         http_client(),
+        "http",
         &addr,
         creds,
         test_metrics(),
@@ -135,6 +137,7 @@ async fn session_request_id_monotonic_and_cnonce_fresh() {
     let creds = make_creds("admin", "secret");
     let session = SessionManager::new(
         http_client(),
+        "http",
         &addr,
         creds,
         test_metrics(),
@@ -169,6 +172,7 @@ async fn session_timeout_on_hung_server() {
     let creds = make_creds("admin", "secret");
     let session = SessionManager::new(
         http_client(),
+        "http",
         &addr,
         creds,
         test_metrics(),
@@ -192,6 +196,7 @@ async fn session_repeated_expiry_returns_session_error() {
     let creds = make_creds("admin", "secret");
     let session = SessionManager::new(
         http_client(),
+        "http",
         &addr,
         creds,
         test_metrics(),
@@ -231,6 +236,7 @@ async fn session_persistent_expiry_clears_auth_timestamp() {
     let creds = make_creds("admin", "secret");
     let session = SessionManager::new(
         http_client(),
+        "http",
         &addr,
         creds,
         metrics,
@@ -275,6 +281,7 @@ async fn session_retry_expiry_after_successful_reauth_clears_state() {
     let creds = make_creds("admin", "secret");
     let session = SessionManager::new(
         http_client(),
+        "http",
         &addr,
         creds,
         metrics,
@@ -309,7 +316,9 @@ async fn http_device_semaphore_queue_timeout() {
     );
     let device = Arc::new(
         gigahub_exporter::device::http::HttpDeviceClient::new(
+            "http",
             &addr,
+            false,
             creds,
             test_metrics(),
             self_metrics,

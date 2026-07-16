@@ -5,6 +5,17 @@
 Initial implementation: a read-only Prometheus exporter for the Bell GigaHub
 (Sagemcom F@st 5690) GPON gateway, scraped remotely over HTTP.
 
+### Added (post-v0.1.0)
+
+- HTTPS transport (REQ §3.8): `[device] scheme = "https"` with
+  `tls_accept_invalid_certs` for the GigaHub's self-signed certificate
+  (`CN=self-signedkey` — hostname verification cannot succeed, so the knob
+  trades authentication for confidentiality; the network ACL remains the
+  authentication layer). reqwest gains the pure-Rust `rustls-tls` backend;
+  the release binary stays musl-static. Default-port selection (80/443),
+  the TCP reachability gates, and the `check` https-probe message follow
+  the configured scheme. Defaults preserve v0.1.0 behavior exactly.
+
 ### Added
 
 - Sagemcom SHA-512 session manager: `logIn` hash chain, monotonic request ids,

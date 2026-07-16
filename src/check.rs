@@ -101,8 +101,14 @@ pub async fn run_collecting(config_path: &Path) -> (i32, Vec<String>) {
         }
     };
 
-    // 3. device-reachable — TCP connect within 3s. Depends only on the address.
-    let device_hp = config::normalize_host_port(&config.device.address, 80);
+    // 3. device-reachable — TCP connect within 3s. Depends only on the
+    // address; the default port follows the configured scheme.
+    let default_port: u16 = if config.device.scheme == "https" {
+        443
+    } else {
+        80
+    };
+    let device_hp = config::normalize_host_port(&config.device.address, default_port);
     let reachable = match tokio::time::timeout(
         Duration::from_secs(3),
         tokio::net::TcpStream::connect(&device_hp),
@@ -139,7 +145,9 @@ pub async fn run_collecting(config_path: &Path) -> (i32, Vec<String>) {
     {
         Ok(Ok(_)) => report.record(
             "https-probe",
-            Outcome::Info("port 443 open — investigate HTTPS transport (REQ 3.8)".to_string()),
+            Outcome::Info(
+                "port 443 open — HTTPS transport available via device.scheme = \"https\" + device.tls_accept_invalid_certs (REQ 3.8)".to_string(),
+            ),
         ),
         _ => report.record(
             "https-probe",
@@ -164,7 +172,9 @@ pub async fn run_collecting(config_path: &Path) -> (i32, Vec<String>) {
     let mut registry = prometheus_client::registry::Registry::default();
     let self_metrics = Arc::new(SelfMetrics::new(&mut registry));
     let client = match HttpDeviceClient::new(
+        &config.device.scheme,
         &config.device.address,
+        config.device.tls_accept_invalid_certs,
         creds,
         self_metrics.session_metrics(),
         self_metrics.clone(),

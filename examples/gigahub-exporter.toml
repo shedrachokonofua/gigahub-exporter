@@ -18,8 +18,19 @@ state_directory = "/var/lib/gigahub-exporter"
 
 [device]
 # GigaHub address. Host or host:port; bracket IPv6 literals ("[fd00::1]:80").
-# Defaults to port 80 when no port is given.
+# Defaults to port 80 (http) or 443 (https) when no port is given.
 address = "192.168.2.1"
+
+# Transport scheme: "http" (default) or "https" (REQ 3.8). The device serves
+# the same /cgi/json-req API over TLS 1.3 on port 443.
+# scheme = "http"
+
+# The GigaHub's certificate is self-signed (CN=self-signedkey) and can never
+# pass hostname verification, so HTTPS against this device REQUIRES this
+# opt-in. It trades authentication for confidentiality: the session material
+# is encrypted in transit, but the peer is not verified — the network ACL
+# remains the authentication layer. Only accepted with scheme = "https".
+# tls_accept_invalid_certs = false
 
 # Per-request timeout for a single getValue/logIn round-trip.
 # request_timeout = "15s"

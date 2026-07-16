@@ -25,8 +25,11 @@ pub struct HttpDeviceClient {
 }
 
 impl HttpDeviceClient {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
+        scheme: &str,
         address: &str,
+        tls_accept_invalid_certs: bool,
         creds: Credentials,
         session_metrics: SessionMetrics,
         metrics: Arc<SelfMetrics>,
@@ -34,14 +37,22 @@ impl HttpDeviceClient {
         request_timeout: Duration,
         max_concurrent: usize,
     ) -> Result<Self, DeviceError> {
-        let client = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder()
             .timeout(request_timeout)
-            .pool_max_idle_per_host(1)
+            .pool_max_idle_per_host(1);
+        if tls_accept_invalid_certs {
+            // The GigaHub's self-signed cert (CN=self-signedkey) can never
+            // pass verification; config validation guarantees this flag is
+            // only set together with scheme = "https" (REQ 3.8).
+            builder = builder.danger_accept_invalid_certs(true);
+        }
+        let client = builder
             .build()
             .map_err(|e| DeviceError::Http(format!("reqwest builder: {e}")))?;
 
         let session = SessionManager::new(
             client,
+            scheme,
             address,
             creds,
             session_metrics,
