@@ -70,6 +70,40 @@ pub async fn start(
     // 2. Process lock
     let lock = acquire_lock(&config.server.state_directory)?;
 
+    let (delivery_actor, delivery_handle) = if config.observations.enabled {
+        prepare_observation_directory(&config.observations.directory)?;
+        let (delivery_tx, delivery_rx) = tokio::sync::mpsc::channel(16);
+        let directory = config.observations.directory.clone();
+        let staging_suffix = config.observations.staging_suffix.clone();
+        let sealed_suffix = config.observations.sealed_suffix.clone();
+        let max_records = config.observations.max_records_per_file;
+        let max_bytes = config.observations.emergency_max_bytes;
+        let max_age = config.observations.emergency_max_age;
+        let actor_metrics = (*self_metrics).clone();
+        let actor = tokio::spawn(async move {
+            crate::outputs::delivery_files::run_delivery_actor(
+                delivery_rx,
+                directory,
+                staging_suffix,
+                sealed_suffix,
+                actor_metrics,
+                max_bytes,
+                max_age,
+                max_records,
+            )
+            .await;
+        });
+        (
+            Some(actor),
+            Some(crate::outputs::observations::DeliveryHandle::new(
+                delivery_tx,
+                config.observations.max_open_duration,
+            )),
+        )
+    } else {
+        (None, None)
+    };
+
     // 3. Bind listener
     let listener = TcpListener::bind(config.server.listen)
         .await
@@ -107,6 +141,8 @@ pub async fn start(
         client,
         clock: clock.clone(),
         metrics: self_metrics.clone(),
+        observations: delivery_handle,
+        instance: Arc::from(config.device.instance.as_str()),
     };
     let mut collector_handles: Vec<JoinHandle<()>> = Vec::new();
     for collector in collectors {
@@ -203,6 +239,17 @@ pub async fn start(
             }
         }
 
+        if let Some(actor) = delivery_actor {
+            let mut actor = actor;
+            tokio::select! {
+                _ = &mut actor => {}
+                _ = &mut deadline => {
+                    warn!("observation delivery actor did not shut down in time, aborting");
+                    actor.abort();
+                }
+            }
+        }
+
         // The server receives the same shutdown signal and must finish its
         // graceful drain before the runtime is considered stopped.
         let _ = http_handle.await;
@@ -226,6 +273,23 @@ fn create_state_dir(path: &Path) -> Result<(), RuntimeError> {
         fs::set_permissions(path, fs::Permissions::from_mode(0o700))
             .map_err(|e| RuntimeError::Io(format!("set dir mode: {e}")))?;
     }
+    Ok(())
+}
+
+fn prepare_observation_directory(directory: &Path) -> Result<(), RuntimeError> {
+    create_state_dir(directory)?;
+    let probe = directory.join("write-probe.tmp");
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&probe)
+        .map_err(|error| RuntimeError::Io(format!("observation write probe: {error}")))?;
+    file.sync_all()
+        .map_err(|error| RuntimeError::Io(format!("observation write probe sync: {error}")))?;
+    drop(file);
+    fs::remove_file(&probe)
+        .map_err(|error| RuntimeError::Io(format!("observation write probe cleanup: {error}")))?;
     Ok(())
 }
 

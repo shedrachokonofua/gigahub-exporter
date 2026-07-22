@@ -28,6 +28,8 @@ fn setup_ctx() -> (CollectorCtx, Arc<FixtureClient>, Registry) {
         client: client.clone(),
         clock: Arc::new(SystemClock),
         metrics: self_metrics,
+        observations: None,
+        instance: Arc::from("fixture"),
     };
     (ctx, client, registry)
 }
@@ -96,6 +98,8 @@ enabled = false
         client,
         clock: Arc::new(SystemClock),
         metrics: self_metrics,
+        observations: None,
+        instance: Arc::from("fixture"),
     };
 
     for col in &collectors {
@@ -604,6 +608,10 @@ async fn test_hosts_collector_success() {
     );
     assert!(encoded.contains("# TYPE gigahub_hosts_by_interface_type gauge"));
     assert!(encoded.contains("gigahub_hosts_by_interface_type{interface_type=\"wifi\"} 1"));
+    assert!(
+        encoded.contains("gigahub_hosts_active_by_interface_type{interface_type=\"ethernet\"} 2")
+    );
+    assert!(encoded.contains("gigahub_hosts_active_by_interface_type{interface_type=\"wifi\"} 0"));
 }
 
 #[tokio::test]

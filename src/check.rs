@@ -208,6 +208,8 @@ pub async fn run_collecting(config_path: &Path) -> (i32, Vec<String>) {
         client,
         clock: clock.clone(),
         metrics: self_metrics,
+        observations: None,
+        instance: Arc::from(config.device.instance.as_str()),
     };
     let (probe_failed, probe_lines) = probe_collectors(&ctx, &config).await;
     report.failed |= probe_failed;

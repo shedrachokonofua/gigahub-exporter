@@ -1,6 +1,6 @@
 # gigahub-exporter
 
-A read-only Prometheus exporter for the Bell GigaHub (Sagemcom F@st 5690) GPON
+A read-only telemetry exporter for the Bell GigaHub (Sagemcom F@st 5690) GPON
 gateway.
 
 Unlike `vyos-exporter`, which runs on the router scraping local sources,
@@ -8,12 +8,13 @@ Unlike `vyos-exporter`, which runs on the router scraping local sources,
 GigaHub **remotely** over HTTP, authenticating with the device's SHA-512
 challenge/response session protocol. It turns GigaHub optical health, GPON
 registration, Ethernet handoff status, device health, and host presence into
-Prometheus metrics served at `/metrics`.
+Prometheus metrics served at `/metrics`. When `[observations]` is enabled, the
+host collector also seals replay-safe NDJSON snapshots containing each host's
+MAC, IP, hostname, active state, lease data, and interface type.
 
-The initial release focuses on Prometheus metrics; structured observation
-delivery (NDJSON/OTel) is a future addition. Domain parsers already capture
-identity fields into typed snapshots so an observation layer can be added
-without reworking the collectors.
+Identity values remain out of Prometheus labels. Sealed observations are
+designed for an external filelog/OTel consumer and do not affect metric
+freshness when delivery is disabled or unavailable.
 
 ## Build
 
@@ -35,10 +36,11 @@ as a 30-day artifact. Aether pins the package version for deployment.
 gigahub-exporter --config /etc/gigahub-exporter/config.toml
 ```
 
-The exporter loads and validates config, binds the configured HTTP listener,
-acquires a process lock under `state_directory`, runs a device gate (one
-`logIn` + `getValue`, retried with visible STATUS updates while the device is
-unreachable), then spawns all enabled collectors on their own schedules.
+The exporter loads and validates config, creates and probes the observation
+directory when enabled, binds the configured HTTP listener, acquires a process
+lock under `state_directory`, runs a device gate (one `logIn` + `getValue`,
+retried with visible STATUS updates while the device is unreachable), then
+spawns all enabled collectors and the single-writer observation actor.
 `/readyz` flips to 200 once the gate succeeds; `/healthz` is always 200. Logs
 are pretty on a TTY and JSON otherwise (journald).
 
@@ -75,6 +77,8 @@ SOPS/OpenBao on Aether) and are never logged or exported.
 
 - [Metric contract](docs/metrics.md) — every `gigahub_*` name, type, labels,
   source XPath, calibration divisor, and absence semantics.
+- Sealed host observations use the shared schema-v1 contract documented by the
+  annotated example configuration and `network.observations` consumer.
 
 ## Collectors
 
@@ -84,7 +88,7 @@ SOPS/OpenBao on Aether) and are never logged or exported.
 | optical | `Device/Optical` | rx/tx power, temperature, voltage, bias, alarm, stats, GEM/T-CONT |
 | gpon | `Device/Optical/G988` | registration state, ONU mode |
 | ethernet | `Device/Ethernet` | per-interface status, speed, duplex, cable, handoff, stats |
-| hosts | `Device/Hosts` | host counts by source and interface type |
+| hosts | `Device/Hosts` | host counts by source/interface, active counts by interface, sealed identity observations |
 | selfview | `Device/{PPP,IP,DNS,NAT,DHCPv4}` | PPP session, IP interfaces, DNS, NAT, DHCP pools |
 
 Optical calibration divides device milli-units by 1000. Device-reported optical

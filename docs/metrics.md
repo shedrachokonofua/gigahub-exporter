@@ -13,11 +13,11 @@ base names (`gigahub_exporter_collector_duration` and
 > high-cardinality/identity values (MACs, hostnames, OLT identity) are NEVER used as metric labels.
 
 IP addresses, MAC addresses, hostnames, registration identifiers, OLT/ONU
-identity, free-form device strings, and raw error text remain in neither metric
-labels nor metric values. Device interface names, the bounded state enums listed
-below, and bounded DHCP-pool/SFP inventories are the explicit metric-label
-exceptions implemented by the collectors. PPP credentials are never captured,
-deserialized into an exported record, logged, or exported.
+identity, free-form device strings, and raw error text are never metric labels.
+Host identities are emitted only in sealed structured observations. Device
+interface names, the bounded state enums listed below, and bounded
+DHCP-pool/SFP inventories are the explicit metric-label exceptions implemented
+by the collectors. PPP credentials are never captured, logged, or exported.
 
 ## Snapshot, absence, and staleness semantics
 
@@ -145,8 +145,10 @@ are not put on a separate lower-frequency schedule.
 
 The `Device/Hosts` subtree is an object; the host table is the `Hosts` array
 within it (alongside device metadata the collector ignores) and may be empty.
-Host identity fields (`HostName`, `IPAddress`, `PhysAddress`, `Layer3Interface`)
-remain snapshot data only.
+Every returned host is retained in the snapshot. Identity fields (`HostName`,
+`IPAddress`, `PhysAddress`, `Layer3Interface`) are additionally written to the
+structured observation output when enabled; no exporter-side host cap or
+truncation is applied.
 
 | Rendered metric | Type; labels (allowed values) | Help | Source field / conversion | Absence semantics |
 |---|---|---|---|---|
@@ -154,6 +156,18 @@ remain snapshot data only.
 | `gigahub_hosts_active` | gauge; none | `Number of active hosts reported by the gateway` | Count of entries whose `Active` is true | Absent before first success; a successful empty list emits 0. |
 | `gigahub_hosts_by_source` | gauge; `source` = `dhcp`, `static`, or `other` | `Number of hosts by address source` | `AddressSource`; `DHCP` → `dhcp`, `STATIC` → `static`, all other strings → `other` | Absent before first success; all three bounded source series are emitted (zero when no hosts of that source). |
 | `gigahub_hosts_by_interface_type` | gauge; `interface_type` = `ethernet`, `wifi`, or `other` | `Number of hosts by interface type` | `InterfaceType`; `Ethernet` → `ethernet`, `802.11`/`WiFi` → `wifi`, all other strings → `other` | Absent before first success; all three bounded type series are emitted (zero when no hosts of that type). |
+| `gigahub_hosts_active_by_interface_type` | gauge; `interface_type` = `ethernet`, `wifi`, or `other` | `Number of active hosts by interface type` | Count of entries whose `Active` is true, grouped by normalized `InterfaceType` | Absent before first success; all three bounded type series are emitted. |
+
+### Host observation records
+
+Each successful host cycle seals one schema-v1 snapshot. Every GigaHub host is
+written as `source_type="gigahub_host"`, `kind="host_presence"` with MAC, IP,
+hostname, normalized interface, `network_segment="gigahub"`, active/inactive
+state, and authoritative confidence. `address_source`, raw and normalized
+interface type, Layer-3 interface, and lease time remain bounded attributes.
+The final line is a `snapshot_complete` control record. Files are staged,
+fsynced, and atomically renamed to `.ndjson`; startup quarantines orphaned
+staging files and emergency age/byte bounds are reported as data-loss metrics.
 
 ## GigaHub self-view collector
 
@@ -210,6 +224,20 @@ bounded vocabulary `ok`, `auth`, `timeout`, `http`, `parse`, `session`, and
 | `gigahub_exporter_collector_cache_age_seconds` | gauge; `collector` = six collector names | `Time in seconds since collector cache was successfully updated` | Scrape-time monotonic elapsed time since each collector's cached snapshot was stored | Each collector label is absent until that collector has a successful domain cycle; age grows while serving stale data. |
 | `gigahub_exporter_request_duration` | histogram; none; buckets: 0.5, 1, 2.5, 5, 7.5, 10, 15, 20, 30 seconds | `Device request duration` | HTTP device-client duration for completed requests, including failures | Registered at startup; histogram count is zero before requests. |
 | `gigahub_exporter_request_errors_total` | counter; `error_class` = `auth`, `timeout`, `http`, `parse`, or `session` | `Device request errors by class` | Device-client failures classified without raw error text | A label series is created lazily when that request error class occurs. |
+| `gigahub_exporter_observations_total` | counter; `collector`, `kind`, `result` | `Observation records by collector, kind, and result` | Successful data/control records sealed by the delivery actor | Created lazily on the first record. |
+| `gigahub_exporter_observation_records_written_total` | counter; `kind`, `result` | `Observation records written by kind and result` | Successful NDJSON records | Created lazily on the first record. |
+| `gigahub_exporter_observation_file_bytes` | gauge; none | `Byte size of the most recently sealed observation file` | Final file metadata after fsync | Registered at startup; zero before the first seal. |
+| `gigahub_exporter_observation_last_write_timestamp_seconds` | gauge; none | `Epoch timestamp of the last observation record write` | Snapshot completion time | Zero before the first write. |
+| `gigahub_exporter_observation_rotations_total` | counter; `result` = `ok` or `error` | `Observation file sealing operations by result` | Atomic staging-to-sealed publication | Created lazily on the first attempt. |
+| `gigahub_exporter_observation_sealed_files` | gauge; none | `Sealed observation files awaiting collection` | Delivery-directory inventory | Zero when drained. |
+| `gigahub_exporter_observation_sealed_bytes` | gauge; none | `Bytes in sealed observation files awaiting collection` | Delivery-directory inventory | Zero when drained. |
+| `gigahub_exporter_observation_oldest_sealed_age_seconds` | gauge; none | `Age of the oldest sealed observation file` | Delivery-directory inventory | Zero when drained. |
+| `gigahub_exporter_observation_emergency_deletions_total` | counter; none | `Emergency observation file deletions` | Age/byte emergency bound enforcement | Zero until deletion. |
+| `gigahub_exporter_observation_data_loss_records_total` | counter; none | `Observation records lost to emergency deletion` | Records counted before emergency deletion | Zero until loss. |
+| `gigahub_exporter_observation_staging_quarantined_total` | counter; none | `Leftover staging files quarantined on startup` | Startup directory recovery | Zero until recovery. |
+| `gigahub_exporter_observation_write_failures_total` | counter; none | `Observation write failures` | Failed staging, encoding, fsync, or seal | Zero until failure. |
+| `gigahub_exporter_observation_last_seal_timestamp_seconds` | gauge; none | `Epoch timestamp of the last sealed observation file` | Successful seal completion | Zero before the first seal. |
+| `gigahub_exporter_observation_staging_files` | gauge; none | `Active observation staging files` | Delivery-directory inventory | Normally zero between writes. |
 
 ## Intentional omissions
 

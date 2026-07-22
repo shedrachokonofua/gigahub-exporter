@@ -107,6 +107,8 @@ fn fixture_ctx() -> (
         client: client.clone(),
         clock: Arc::new(gigahub_exporter::clock::SystemClock),
         metrics: self_metrics,
+        observations: None,
+        instance: Arc::from("fixture"),
     };
     (ctx, client, config)
 }

@@ -17,6 +17,8 @@
 state_directory = "/var/lib/gigahub-exporter"
 
 [device]
+# Stable source identity written into structured observation records.
+# instance = "gigahub"
 # GigaHub address. Host or host:port; bracket IPv6 literals ("[fd00::1]:80").
 # Defaults to port 80 (http) or 443 (https) when no port is given.
 address = "192.168.2.1"
@@ -46,6 +48,20 @@ method = "sha512"
 # values are never logged or exported. Deliver via SOPS/OpenBao on Aether.
 username_file = "/run/secrets/gigahub-username"
 password_file = "/run/secrets/gigahub-password"
+
+# --- Structured observations ------------------------------------------------
+# Disabled by default for backward-compatible metrics-only operation. When
+# enabled, the hosts collector seals every complete Device/Hosts snapshot as
+# owner-only NDJSON. Identity fields never become Prometheus labels.
+[observations]
+enabled = true
+directory = "/var/lib/gigahub-exporter/observations"
+# staging_suffix = ".tmp"
+# sealed_suffix = ".ndjson"
+# max_records_per_file = 5000
+# max_open_duration = "30s"
+# emergency_max_age = "7d"
+# emergency_max_bytes = 268435456
 
 # --- Collectors -------------------------------------------------------------
 # Each collector may be disabled and has an independent scrape interval and a

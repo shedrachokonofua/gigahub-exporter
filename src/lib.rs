@@ -7,6 +7,7 @@ pub mod clock;
 pub mod collectors;
 pub mod config;
 pub mod device;
+pub mod domain;
 pub mod error;
 pub mod outputs;
 pub mod runtime;

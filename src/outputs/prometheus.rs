@@ -38,7 +38,26 @@ pub struct ErrorClassLabels {
     pub error_class: &'static str,
 }
 
+#[derive(Clone, Hash, PartialEq, Eq, EncodeLabelSet, Debug)]
+pub struct ObservationLabels {
+    pub collector: &'static str,
+    pub kind: &'static str,
+    pub result: &'static str,
+}
+
+#[derive(Clone, Hash, PartialEq, Eq, EncodeLabelSet, Debug)]
+pub struct ObservationWriteLabels {
+    pub kind: &'static str,
+    pub result: &'static str,
+}
+
+#[derive(Clone, Hash, PartialEq, Eq, EncodeLabelSet, Debug)]
+pub struct RotationLabels {
+    pub result: &'static str,
+}
+
 /// All self-observability metrics owned by the exporter.
+#[derive(Clone)]
 pub struct SelfMetrics {
     pub build_info: Family<BuildInfoLabels, Gauge>,
     pub up: Gauge,
@@ -53,6 +72,20 @@ pub struct SelfMetrics {
     pub collector_timeout: Family<CollectorLabels, Counter>,
     pub request_duration: Histogram,
     pub request_errors: Family<ErrorClassLabels, Counter>,
+    pub observations: Family<ObservationLabels, Counter>,
+    pub observation_file_bytes: Gauge,
+    pub observation_records_written: Family<ObservationWriteLabels, Counter>,
+    pub observation_last_write: Gauge,
+    pub observation_rotations: Family<RotationLabels, Counter>,
+    pub observation_sealed_files: Gauge,
+    pub observation_sealed_bytes: Gauge,
+    pub observation_oldest_sealed_age: Gauge,
+    pub observation_emergency_deletions: Counter,
+    pub observation_data_loss_records: Counter,
+    pub observation_staging_quarantined: Counter,
+    pub observation_write_failures: Counter,
+    pub observation_last_seal: Gauge,
+    pub observation_staging_files: Gauge,
 }
 
 impl SelfMetrics {
@@ -142,6 +175,104 @@ impl SelfMetrics {
             request_errors.clone(),
         );
 
+        let observations = Family::default();
+        registry.register(
+            "gigahub_exporter_observations",
+            "Observation records by collector, kind, and result",
+            observations.clone(),
+        );
+
+        let observation_file_bytes = Gauge::default();
+        registry.register(
+            "gigahub_exporter_observation_file_bytes",
+            "Byte size of the most recently sealed observation file",
+            observation_file_bytes.clone(),
+        );
+
+        let observation_records_written = Family::default();
+        registry.register(
+            "gigahub_exporter_observation_records_written",
+            "Observation records written by kind and result",
+            observation_records_written.clone(),
+        );
+
+        let observation_last_write = Gauge::default();
+        registry.register(
+            "gigahub_exporter_observation_last_write_timestamp_seconds",
+            "Epoch timestamp of the last observation record write",
+            observation_last_write.clone(),
+        );
+
+        let observation_rotations = Family::default();
+        registry.register(
+            "gigahub_exporter_observation_rotations",
+            "Observation file sealing operations by result",
+            observation_rotations.clone(),
+        );
+
+        let observation_sealed_files = Gauge::default();
+        registry.register(
+            "gigahub_exporter_observation_sealed_files",
+            "Sealed observation files awaiting collection",
+            observation_sealed_files.clone(),
+        );
+
+        let observation_sealed_bytes = Gauge::default();
+        registry.register(
+            "gigahub_exporter_observation_sealed_bytes",
+            "Bytes in sealed observation files awaiting collection",
+            observation_sealed_bytes.clone(),
+        );
+
+        let observation_oldest_sealed_age = Gauge::default();
+        registry.register(
+            "gigahub_exporter_observation_oldest_sealed_age_seconds",
+            "Age of the oldest sealed observation file",
+            observation_oldest_sealed_age.clone(),
+        );
+
+        let observation_emergency_deletions = Counter::default();
+        registry.register(
+            "gigahub_exporter_observation_emergency_deletions",
+            "Emergency observation file deletions",
+            observation_emergency_deletions.clone(),
+        );
+
+        let observation_data_loss_records = Counter::default();
+        registry.register(
+            "gigahub_exporter_observation_data_loss_records",
+            "Observation records lost to emergency deletion",
+            observation_data_loss_records.clone(),
+        );
+
+        let observation_staging_quarantined = Counter::default();
+        registry.register(
+            "gigahub_exporter_observation_staging_quarantined",
+            "Leftover staging files quarantined on startup",
+            observation_staging_quarantined.clone(),
+        );
+
+        let observation_write_failures = Counter::default();
+        registry.register(
+            "gigahub_exporter_observation_write_failures",
+            "Observation write failures",
+            observation_write_failures.clone(),
+        );
+
+        let observation_last_seal = Gauge::default();
+        registry.register(
+            "gigahub_exporter_observation_last_seal_timestamp_seconds",
+            "Epoch timestamp of the last sealed observation file",
+            observation_last_seal.clone(),
+        );
+
+        let observation_staging_files = Gauge::default();
+        registry.register(
+            "gigahub_exporter_observation_staging_files",
+            "Active observation staging files",
+            observation_staging_files.clone(),
+        );
+
         Self {
             build_info,
             up,
@@ -156,6 +287,20 @@ impl SelfMetrics {
             collector_timeout,
             request_duration,
             request_errors,
+            observations,
+            observation_file_bytes,
+            observation_records_written,
+            observation_last_write,
+            observation_rotations,
+            observation_sealed_files,
+            observation_sealed_bytes,
+            observation_oldest_sealed_age,
+            observation_emergency_deletions,
+            observation_data_loss_records,
+            observation_staging_quarantined,
+            observation_write_failures,
+            observation_last_seal,
+            observation_staging_files,
         }
     }
 

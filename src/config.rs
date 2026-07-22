@@ -20,6 +20,7 @@ pub struct Config {
     pub server: ServerConfig,
     pub device: DeviceConfig,
     pub auth: AuthConfig,
+    pub observations: ObservationsConfig,
     pub collectors: CollectorsConfig,
 }
 
@@ -36,6 +37,8 @@ pub struct ServerConfig {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeviceConfig {
+    #[serde(default = "default_instance")]
+    pub instance: String,
     pub address: String,
     #[serde(default = "default_request_timeout", with = "humantime_serde")]
     pub request_timeout: Duration,
@@ -59,6 +62,42 @@ pub struct AuthConfig {
     pub method: String,
     pub username_file: PathBuf,
     pub password_file: PathBuf,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObservationsConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub directory: PathBuf,
+    #[serde(default = "default_staging_suffix")]
+    pub staging_suffix: String,
+    #[serde(default = "default_sealed_suffix")]
+    pub sealed_suffix: String,
+    #[serde(default = "default_max_records_per_file")]
+    pub max_records_per_file: usize,
+    #[serde(default = "default_max_open_duration", with = "humantime_serde")]
+    pub max_open_duration: Duration,
+    #[serde(default = "default_emergency_max_age", with = "humantime_serde")]
+    pub emergency_max_age: Duration,
+    #[serde(default = "default_emergency_max_bytes")]
+    pub emergency_max_bytes: u64,
+}
+
+impl Default for ObservationsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            directory: PathBuf::new(),
+            staging_suffix: default_staging_suffix(),
+            sealed_suffix: default_sealed_suffix(),
+            max_records_per_file: default_max_records_per_file(),
+            max_open_duration: default_max_open_duration(),
+            emergency_max_age: default_emergency_max_age(),
+            emergency_max_bytes: default_emergency_max_bytes(),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -243,6 +282,34 @@ fn default_true() -> bool {
     true
 }
 
+fn default_instance() -> String {
+    "gigahub".to_string()
+}
+
+fn default_staging_suffix() -> String {
+    ".tmp".to_string()
+}
+
+fn default_sealed_suffix() -> String {
+    ".ndjson".to_string()
+}
+
+fn default_max_records_per_file() -> usize {
+    5000
+}
+
+fn default_max_open_duration() -> Duration {
+    Duration::from_secs(30)
+}
+
+fn default_emergency_max_age() -> Duration {
+    Duration::from_secs(7 * 24 * 60 * 60)
+}
+
+fn default_emergency_max_bytes() -> u64 {
+    256 * 1024 * 1024
+}
+
 fn default_interval_30s() -> Duration {
     Duration::from_secs(30)
 }
@@ -314,6 +381,8 @@ struct RawConfig {
     device: DeviceConfig,
     auth: AuthConfig,
     #[serde(default)]
+    observations: ObservationsConfig,
+    #[serde(default)]
     collectors: RawCollectorsConfig,
 }
 
@@ -330,6 +399,7 @@ fn resolve(raw: RawConfig) -> Config {
             ..raw.device
         },
         auth: raw.auth,
+        observations: raw.observations,
         collectors: CollectorsConfig {
             device_info: resolve_entry(
                 c.device_info.enabled,
@@ -519,6 +589,9 @@ fn validate(config: &Config) -> Result<(), ConfigError> {
         errs.push("MD5 is not selectable; sha512 is mandatory (REQ 8.6)".to_string());
     }
 
+    if config.device.instance.trim().is_empty() {
+        errs.push("device.instance must not be empty".to_string());
+    }
     // device.address — must be a valid host[:port]
     let addr = &config.device.address;
     if addr.is_empty() {
@@ -593,6 +666,32 @@ fn validate(config: &Config) -> Result<(), ConfigError> {
         errs.push(
             "collectors.ethernet.handoff_interface must not be empty when enabled".to_string(),
         );
+    }
+
+    if config.observations.enabled {
+        if config.observations.directory.as_os_str().is_empty() {
+            errs.push(
+                "observations.directory is required when observations are enabled".to_string(),
+            );
+        }
+        if config.observations.max_records_per_file == 0 {
+            errs.push("observations.max_records_per_file must be greater than zero".to_string());
+        }
+        if config.observations.max_open_duration == Duration::ZERO {
+            errs.push("observations.max_open_duration must be greater than zero".to_string());
+        }
+        if config.observations.emergency_max_age == Duration::ZERO {
+            errs.push("observations.emergency_max_age must be greater than zero".to_string());
+        }
+        if config.observations.emergency_max_bytes < 1024 * 1024 {
+            errs.push("observations.emergency_max_bytes must be at least 1 MiB".to_string());
+        }
+        if !config.observations.staging_suffix.starts_with('.')
+            || !config.observations.sealed_suffix.starts_with('.')
+            || config.observations.staging_suffix == config.observations.sealed_suffix
+        {
+            errs.push("observation suffixes must be distinct and start with '.'".to_string());
+        }
     }
 
     if !errs.is_empty() {

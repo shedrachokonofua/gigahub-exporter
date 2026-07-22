@@ -16,6 +16,7 @@ use async_trait::async_trait;
 use crate::clock::Clock;
 use crate::device::DeviceClient;
 use crate::error::ErrorClass;
+use crate::outputs::observations::DeliveryHandle;
 use crate::outputs::prometheus::SelfMetrics;
 
 /// Context shared by all collectors during a cycle.
@@ -23,6 +24,8 @@ pub struct CollectorCtx {
     pub client: Arc<dyn DeviceClient>,
     pub clock: Arc<dyn Clock>,
     pub metrics: Arc<SelfMetrics>,
+    pub observations: Option<DeliveryHandle>,
+    pub instance: Arc<str>,
 }
 
 impl Clone for CollectorCtx {
@@ -31,6 +34,8 @@ impl Clone for CollectorCtx {
             client: self.client.clone(),
             clock: self.clock.clone(),
             metrics: self.metrics.clone(),
+            observations: self.observations.clone(),
+            instance: self.instance.clone(),
         }
     }
 }

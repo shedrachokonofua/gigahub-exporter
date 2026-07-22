@@ -15,6 +15,13 @@ Initial implementation: a read-only Prometheus exporter for the Bell GigaHub
   the release binary stays musl-static. Default-port selection (80/443),
   the TCP reachability gates, and the `check` https-probe message follow
   the configured scheme. Defaults preserve v0.1.0 behavior exactly.
+- Structured host observations: `Device/Hosts` snapshots are sealed as
+  replay-safe schema-v1 NDJSON with MAC, IP, hostname, active state, lease data,
+  and normalized interface type. Delivery uses owner-only staging files,
+  fsync plus atomic rename, startup quarantine, emergency disk bounds, control
+  records, and observation self-metrics.
+- `gigahub_hosts_active_by_interface_type` exposes active Ethernet, Wi-Fi, and
+  other host counts without identity labels.
 
 ### Added
 
