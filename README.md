@@ -19,15 +19,6 @@ gigahub_ppp_up 1.0
 Check collector age alongside these values: a reachable `/metrics` endpoint
 can still serve a cached reading.
 
-## Contents
-
-- [Install and first scrape](#install-and-first-scrape)
-- [Transport and security](#transport-and-security)
-- [Metrics](#metrics)
-- [Host observations](#host-observations)
-- [Validation and limitations](#validation-and-limitations)
-- [Development and references](#development-and-references)
-
 ## Install and first scrape
 
 Build from this repository on a supported Rust toolchain (Rust 1.96.1 per
