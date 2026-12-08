@@ -33,7 +33,8 @@
 
             src = ./.;
 
-            nativeBuildInputs = [ pkgs.cmake pkgs.perl ];
+            nativeBuildInputs = [ pkgs.pkg-config ];
+            buildInputs = [ pkgs.aws-lc ];
 
             cargoLock.lockFile = ./Cargo.lock;
 
