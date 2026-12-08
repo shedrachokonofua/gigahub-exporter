@@ -89,31 +89,24 @@ cycle. Failed cycles retain the last good snapshot indefinitely; use
 staleness. Self-view's five sources can succeed independently, so a partially
 successful cycle can omit families from failed sources.
 
-| Collector | Device source | Operational use |
+| Source | Measurement | Metric families |
 |---|---|---|
-| `device_info` | `Device/DeviceInfo` | Firmware, uptime, reboots, crashes, memory |
-| `optical` | `Device/Optical` | Fiber power, module health, errors and PON statistics |
-| `gpon` | `Device/Optical/G988` | Registration and ONU mode |
-| `ethernet` | `Device/Ethernet` | Interface and configured handoff state |
-| `hosts` | `Device/Hosts` | Aggregate presence and optional identity observations |
-| `selfview` | `Device/PPP`, `Device/IP`, `Device/DNS`, `Device/NAT`, `Device/DHCPv4` | PPP and gateway-side network state |
+| `Device/DeviceInfo` | Firmware, uptime and memory | `gigahub_device_info`, `gigahub_device_uptime_seconds`, `gigahub_device_reboots_total`, `gigahub_device_crashes_total`, `gigahub_device_memory_bytes` |
+| `Device/Optical` | Link and SFP health | `gigahub_optical_up`, `gigahub_optical_rx_power_dbm`, `gigahub_optical_tx_power_dbm`, `gigahub_optical_temperature_celsius`, `gigahub_optical_voltage_volts`, `gigahub_optical_bias_current_milliamps`, `gigahub_optical_alarm_state`, `gigahub_optical_sfp_info` |
+| `Device/Optical` | Traffic and resets | `gigahub_optical_bytes_total`, `gigahub_optical_packets_total`, `gigahub_optical_errors_total`, `gigahub_optical_discards_total`, `gigahub_optical_cast_packets_total`, `gigahub_optical_last_change_seconds`, `gigahub_optical_last_stats_reset` |
+| `Device/Optical` | PON traffic, rogue ONU and CATV | `gigahub_gem_bytes_total`, `gigahub_gem_packets_total`, `gigahub_gem_discarded_packets_total`, `gigahub_tcont_gem_packets_sent_total`, `gigahub_rogue_onu_ok`, `gigahub_rogue_onu_count`, `gigahub_catv_on`, `gigahub_catv_alarm_state` |
+| `Device/Optical/G988` | GPON registration and state | `gigahub_gpon_operational`, `gigahub_gpon_state_info` |
+| `Device/Ethernet` | Link and configured handoff | `gigahub_ethernet_status`, `gigahub_ethernet_enabled`, `gigahub_ethernet_speed_mbps`, `gigahub_ethernet_duplex_state`, `gigahub_ethernet_cable_status`, `gigahub_ethernet_handoff` |
+| `Device/Ethernet` | Traffic and errors | `gigahub_ethernet_bytes_total`, `gigahub_ethernet_packets_total`, `gigahub_ethernet_errors_total`, `gigahub_ethernet_discards_total` |
+| `Device/Hosts` | Host presence | `gigahub_hosts_total`, `gigahub_hosts_active`, `gigahub_hosts_by_source`, `gigahub_hosts_by_interface_type`, `gigahub_hosts_active_by_interface_type` |
+| `Device/PPP` | PPP link and session | `gigahub_ppp_up`, `gigahub_ppp_status`, `gigahub_ppp_uptime_seconds`, `gigahub_ppp_last_error_state`, `gigahub_ppp_session_id` |
+| `Device/IP`, `Device/DNS`, `Device/NAT`, `Device/DHCPv4` | Gateway network state | `gigahub_ip_interface_up`, `gigahub_dns_servers`, `gigahub_nat_port_mappings`, `gigahub_dhcp_pool_size`, `gigahub_dhcp_pool_leases` |
+| Exporter | Process and authentication | `gigahub_exporter_build_info`, `gigahub_exporter_up`, `gigahub_exporter_session_authenticated`, `gigahub_exporter_session_last_auth_timestamp_seconds`, `gigahub_exporter_session_consecutive_auth_failures`, `gigahub_exporter_session_age_seconds` |
+| Exporter | Collection and API requests | `gigahub_exporter_collector_runs_total`, `gigahub_exporter_collector_duration`, `gigahub_exporter_collector_last_success_timestamp_seconds`, `gigahub_exporter_collector_consecutive_failures`, `gigahub_exporter_collector_timeout_total`, `gigahub_exporter_collector_cache_age_seconds`, `gigahub_exporter_request_duration`, `gigahub_exporter_request_errors_total` |
+| Observation writer | Writes and rotation | `gigahub_exporter_observations_total`, `gigahub_exporter_observation_records_written_total`, `gigahub_exporter_observation_file_bytes`, `gigahub_exporter_observation_last_write_timestamp_seconds`, `gigahub_exporter_observation_rotations_total`, `gigahub_exporter_observation_write_failures_total`, `gigahub_exporter_observation_last_seal_timestamp_seconds` |
+| Observation writer | Backlog and loss | `gigahub_exporter_observation_sealed_files`, `gigahub_exporter_observation_sealed_bytes`, `gigahub_exporter_observation_oldest_sealed_age_seconds`, `gigahub_exporter_observation_emergency_deletions_total`, `gigahub_exporter_observation_data_loss_records_total`, `gigahub_exporter_observation_staging_quarantined_total`, `gigahub_exporter_observation_staging_files` |
 
-<details>
-<summary>All metric family names</summary>
-
-Counters are shown with their rendered `_total` suffix. Histogram base names
-have OpenMetrics bucket, sum and count samples.
-
-- Device: `gigahub_device_info`, `gigahub_device_uptime_seconds`, `gigahub_device_reboots_total`, `gigahub_device_crashes_total`, `gigahub_device_memory_bytes`.
-- Optical: `gigahub_optical_up`, `gigahub_optical_rx_power_dbm`, `gigahub_optical_tx_power_dbm`, `gigahub_optical_temperature_celsius`, `gigahub_optical_voltage_volts`, `gigahub_optical_bias_current_milliamps`, `gigahub_optical_alarm_state`, `gigahub_optical_bytes_total`, `gigahub_optical_packets_total`, `gigahub_optical_errors_total`, `gigahub_optical_discards_total`, `gigahub_optical_cast_packets_total`, `gigahub_optical_last_change_seconds`, `gigahub_optical_last_stats_reset`, `gigahub_optical_sfp_info`.
-- PON: `gigahub_gem_bytes_total`, `gigahub_gem_packets_total`, `gigahub_gem_discarded_packets_total`, `gigahub_tcont_gem_packets_sent_total`, `gigahub_rogue_onu_ok`, `gigahub_rogue_onu_count`, `gigahub_catv_on`, `gigahub_catv_alarm_state`, `gigahub_gpon_operational`, `gigahub_gpon_state_info`.
-- Ethernet: `gigahub_ethernet_status`, `gigahub_ethernet_enabled`, `gigahub_ethernet_speed_mbps`, `gigahub_ethernet_duplex_state`, `gigahub_ethernet_cable_status`, `gigahub_ethernet_handoff`, `gigahub_ethernet_bytes_total`, `gigahub_ethernet_packets_total`, `gigahub_ethernet_errors_total`, `gigahub_ethernet_discards_total`.
-- Hosts: `gigahub_hosts_total`, `gigahub_hosts_active`, `gigahub_hosts_by_source`, `gigahub_hosts_by_interface_type`, `gigahub_hosts_active_by_interface_type`.
-- Gateway self-view: `gigahub_ppp_up`, `gigahub_ppp_status`, `gigahub_ppp_uptime_seconds`, `gigahub_ppp_last_error_state`, `gigahub_ppp_session_id`, `gigahub_ip_interface_up`, `gigahub_dns_servers`, `gigahub_nat_port_mappings`, `gigahub_dhcp_pool_size`, `gigahub_dhcp_pool_leases`.
-- Exporter: `gigahub_exporter_build_info`, `gigahub_exporter_up`, `gigahub_exporter_session_authenticated`, `gigahub_exporter_session_last_auth_timestamp_seconds`, `gigahub_exporter_session_consecutive_auth_failures`, `gigahub_exporter_session_age_seconds`, `gigahub_exporter_collector_runs_total`, `gigahub_exporter_collector_duration`, `gigahub_exporter_collector_last_success_timestamp_seconds`, `gigahub_exporter_collector_consecutive_failures`, `gigahub_exporter_collector_timeout_total`, `gigahub_exporter_collector_cache_age_seconds`, `gigahub_exporter_request_duration`, `gigahub_exporter_request_errors_total`.
-- Observation delivery: `gigahub_exporter_observations_total`, `gigahub_exporter_observation_records_written_total`, `gigahub_exporter_observation_file_bytes`, `gigahub_exporter_observation_last_write_timestamp_seconds`, `gigahub_exporter_observation_rotations_total`, `gigahub_exporter_observation_sealed_files`, `gigahub_exporter_observation_sealed_bytes`, `gigahub_exporter_observation_oldest_sealed_age_seconds`, `gigahub_exporter_observation_emergency_deletions_total`, `gigahub_exporter_observation_data_loss_records_total`, `gigahub_exporter_observation_staging_quarantined_total`, `gigahub_exporter_observation_write_failures_total`, `gigahub_exporter_observation_last_seal_timestamp_seconds`, `gigahub_exporter_observation_staging_files`.
-
-</details>
+Counters use the rendered `_total` suffix. Histograms also expose bucket, sum and count samples.
 
 ## Host observations
 
