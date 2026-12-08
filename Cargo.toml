@@ -50,7 +50,7 @@ rustix = { version = "1", features = ["fs"] }
 # jitter / cnonce
 fastrand = "2"
 # parking_lot Mutex/RwLock (no poisoning, faster)
-parking_lot = "0.12"
+parking_lot = "0.13"
 # dyn async traits
 async-trait = "0.1"
 # Human-readable durations in TOML
