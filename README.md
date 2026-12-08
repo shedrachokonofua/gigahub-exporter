@@ -110,15 +110,21 @@ Counters use the rendered `_total` suffix. Histograms also expose bucket, sum an
 
 ## Host observations
 
-Observations are disabled by default. When enabled, each successful host cycle
-produces a schema-v1 snapshot with one `source_type="gigahub_host"`,
-`kind="host_presence"` record per host and a `snapshot_complete` control
-record. Host records have no `event` value; they carry optional MAC, IP and
-hostname, normalized interface, `network_segment="gigahub"`, `active` or
-`inactive` state, authoritative confidence, and attributes `address_source`,
-`lease_time_remaining`, `interface_type`, `interface_type_raw`, and
-`layer3_interface`. Snapshot and observation IDs support replay-safe consumption.
-No host count cap is applied by the collector.
+With observations enabled (off by default), each hosts cycle that succeeds
+emits one `host_presence` record per host, with no host-count cap. Compare
+snapshots to detect arrivals or departures; the exporter does not emit
+host-change events. The writer does emit a delivery event after data loss.
+
+| Schema v1 record | Fields on the wire |
+|---|---|
+| All records | `schema_version` (integer `1`), `timestamp` (UTC RFC3339 string with milliseconds), `observation_id` (32 lowercase hex characters, for deduplication), `snapshot_id` (ULID string, shared across the cycle), `source_instance` (configured instance), `source_type` and `kind` (strings). |
+| Host: `source_type="gigahub_host"`, `kind="host_presence"` | `valid_from` (cycle start), `confidence="authoritative"`, `state` (`active` or `inactive`), `network_segment="gigahub"`, `interface` (normalized type). `ip_address`, `mac_address` and `hostname` are strings omitted when empty. `attributes` contains `address_source`, `interface_type`, `interface_type_raw`, `layer3_interface` (strings) and `lease_time_remaining` (integer). |
+| Delivery: `source_type="gigahub_exporter"`, `kind="event"` | `event="observation_delivery_gap"`, `valid_from` (cycle start), `confidence="strong"`. `attributes` contains `deleted_files` and `lost_records` (integers), plus `from` and `to` timestamps when known. The writer prepends this record to the next successful snapshot after emergency deletion. |
+| Control: `kind="snapshot_complete"` | `collector` (string), `started_at`, `completed_at` (timestamps), `status` (`complete`, `partial` or `failed`), `record_count` (integer; all non-control records across the snapshot), `error_class` (string or explicit `null`) and `source_revision` (currently `null`). Only the **last** file of a split snapshot has this terminal record. |
+
+Absent optional data fields are omitted, not written as `null`. In particular,
+host records do not carry `event`, `pool` or `valid_until`. The [host collector](src/collectors/hosts.rs)
+and [file writer](src/outputs/delivery_files.rs) define the payloads.
 
 Files are staged owner-only, fsynced and atomically sealed as NDJSON for an
 external filelog/OTel consumer. Orphaned staging files are quarantined at
