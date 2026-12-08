@@ -1,13 +1,26 @@
 //! Injected clock for testable time.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use parking_lot::Mutex;
 use std::time::{Duration, Instant};
+
+pub(crate) fn format_millis(timestamp: Timestamp) -> String {
+    jiff::fmt::temporal::DateTimePrinter::new()
+        .precision(Some(3))
+        .timestamp_to_string(&timestamp)
+}
+pub(crate) fn epoch_seconds(timestamp: Timestamp) -> i64 {
+    timestamp.as_second() - i64::from(timestamp.subsec_nanosecond() < 0)
+}
+
+pub(crate) fn epoch_millis(timestamp: Timestamp) -> i64 {
+    timestamp.as_millisecond() - i64::from(timestamp.subsec_nanosecond() % 1_000_000 < 0)
+}
 
 /// Abstract clock so all business logic takes time from injection, not the
 /// wall clock directly.
 pub trait Clock: Send + Sync + 'static {
-    fn now(&self) -> DateTime<Utc>;
+    fn now(&self) -> Timestamp;
     fn monotonic(&self) -> Instant;
 }
 
@@ -15,8 +28,8 @@ pub trait Clock: Send + Sync + 'static {
 pub struct SystemClock;
 
 impl Clock for SystemClock {
-    fn now(&self) -> DateTime<Utc> {
-        Utc::now()
+    fn now(&self) -> Timestamp {
+        Timestamp::now()
     }
 
     fn monotonic(&self) -> Instant {
@@ -30,7 +43,7 @@ pub struct FakeClock {
 }
 
 struct FakeClockInner {
-    now: DateTime<Utc>,
+    now: Timestamp,
     monotonic: Instant,
 }
 
@@ -40,7 +53,7 @@ impl FakeClock {
     pub fn new() -> Self {
         Self {
             inner: Mutex::new(FakeClockInner {
-                now: DateTime::UNIX_EPOCH,
+                now: Timestamp::UNIX_EPOCH,
                 monotonic: Instant::now(),
             }),
         }
@@ -61,7 +74,7 @@ impl Default for FakeClock {
 }
 
 impl Clock for FakeClock {
-    fn now(&self) -> DateTime<Utc> {
+    fn now(&self) -> Timestamp {
         self.inner.lock().now
     }
 
@@ -85,7 +98,15 @@ mod tests {
 
         let t1 = clock.now();
         let m1 = clock.monotonic();
-        assert_eq!((t1 - t0).num_seconds(), 42);
+        assert_eq!((t1 - t0).as_secs(), 42);
         assert!(m1 > m0);
+    }
+
+    #[test]
+    fn pre_epoch_timestamps_round_down() {
+        let timestamp = Timestamp::new(0, -1).unwrap();
+        assert_eq!(epoch_seconds(timestamp), -1);
+        assert_eq!(epoch_millis(timestamp), -1);
+        assert_eq!(format_millis(timestamp), "1969-12-31T23:59:59.999Z");
     }
 }

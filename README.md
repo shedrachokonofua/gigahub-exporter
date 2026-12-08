@@ -21,7 +21,7 @@ can still serve a cached reading.
 
 ## Install and first scrape
 
-Build from this repository on a supported Rust toolchain (Rust 1.96.1 per
+Build from this repository on a supported Rust toolchain (Rust 1.100.1 per
 `Cargo.toml`), or use the pinned Nix package:
 
 ```bash

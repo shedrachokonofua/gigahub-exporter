@@ -376,9 +376,7 @@ mod tests {
 
     #[test]
     fn host_observation_preserves_identity_and_wifi_state() {
-        let observed_at = chrono::DateTime::parse_from_rfc3339("2026-07-21T12:00:00Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc);
+        let observed_at = "2026-07-21T12:00:00Z".parse().unwrap();
         let meta = SnapshotMeta {
             snapshot_id: crate::domain::snapshot::new_snapshot_id(observed_at),
             collector: "hosts",

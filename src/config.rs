@@ -29,7 +29,7 @@ pub struct Config {
 pub struct ServerConfig {
     #[serde(default = "default_listen")]
     pub listen: SocketAddr,
-    #[serde(default = "default_shutdown_timeout", with = "humantime_serde")]
+    #[serde(default = "default_shutdown_timeout", with = "awhile::serde")]
     pub shutdown_timeout: Duration,
     pub state_directory: PathBuf,
 }
@@ -40,7 +40,7 @@ pub struct DeviceConfig {
     #[serde(default = "default_instance")]
     pub instance: String,
     pub address: String,
-    #[serde(default = "default_request_timeout", with = "humantime_serde")]
+    #[serde(default = "default_request_timeout", with = "awhile::serde")]
     pub request_timeout: Duration,
     #[serde(default = "default_max_concurrent")]
     pub max_concurrent_requests: u8,
@@ -77,9 +77,9 @@ pub struct ObservationsConfig {
     pub sealed_suffix: String,
     #[serde(default = "default_max_records_per_file")]
     pub max_records_per_file: usize,
-    #[serde(default = "default_max_open_duration", with = "humantime_serde")]
+    #[serde(default = "default_max_open_duration", with = "awhile::serde")]
     pub max_open_duration: Duration,
-    #[serde(default = "default_emergency_max_age", with = "humantime_serde")]
+    #[serde(default = "default_emergency_max_age", with = "awhile::serde")]
     pub emergency_max_age: Duration,
     #[serde(default = "default_emergency_max_bytes")]
     pub emergency_max_bytes: u64,
@@ -155,9 +155,9 @@ struct RawCollectorsConfig {
 struct RawCollectorEntry {
     #[serde(default = "default_true")]
     enabled: bool,
-    #[serde(default = "default_interval_30s", with = "humantime_serde")]
+    #[serde(default = "default_interval_30s", with = "awhile::serde")]
     interval: Duration,
-    #[serde(default, with = "humantime_serde::option")]
+    #[serde(default, with = "awhile::serde::option")]
     timeout: Option<Duration>,
 }
 
@@ -176,9 +176,9 @@ impl Default for RawCollectorEntry {
 struct RawDeviceInfoEntry {
     #[serde(default = "default_true")]
     enabled: bool,
-    #[serde(default = "default_interval_5m", with = "humantime_serde")]
+    #[serde(default = "default_interval_5m", with = "awhile::serde")]
     interval: Duration,
-    #[serde(default, with = "humantime_serde::option")]
+    #[serde(default, with = "awhile::serde::option")]
     timeout: Option<Duration>,
 }
 
@@ -197,9 +197,9 @@ impl Default for RawDeviceInfoEntry {
 struct RawHostsEntry {
     #[serde(default = "default_true")]
     enabled: bool,
-    #[serde(default = "default_interval_5m", with = "humantime_serde")]
+    #[serde(default = "default_interval_5m", with = "awhile::serde")]
     interval: Duration,
-    #[serde(default, with = "humantime_serde::option")]
+    #[serde(default, with = "awhile::serde::option")]
     timeout: Option<Duration>,
 }
 
@@ -218,9 +218,9 @@ impl Default for RawHostsEntry {
 struct RawEthernetEntry {
     #[serde(default = "default_true")]
     enabled: bool,
-    #[serde(default = "default_interval_30s", with = "humantime_serde")]
+    #[serde(default = "default_interval_30s", with = "awhile::serde")]
     interval: Duration,
-    #[serde(default, with = "humantime_serde::option")]
+    #[serde(default, with = "awhile::serde::option")]
     timeout: Option<Duration>,
     #[serde(default = "default_handoff")]
     handoff_interface: String,
@@ -242,9 +242,9 @@ impl Default for RawEthernetEntry {
 struct RawSelfViewEntry {
     #[serde(default = "default_true")]
     enabled: bool,
-    #[serde(default = "default_interval_2m", with = "humantime_serde")]
+    #[serde(default = "default_interval_2m", with = "awhile::serde")]
     interval: Duration,
-    #[serde(default, with = "humantime_serde::option")]
+    #[serde(default, with = "awhile::serde::option")]
     timeout: Option<Duration>,
 }
 
@@ -806,6 +806,22 @@ password_file = "/tmp/p"
         assert_eq!(
             config.collectors.device_info.interval,
             Duration::from_secs(300)
+        );
+    }
+
+    #[test]
+    fn parses_compound_and_fractional_durations() {
+        let toml = minimal_config()
+            + "\n[collectors.optical]\ninterval = \"1h 1h\"\ntimeout = \"1m 500ms\"\n";
+        let (_dir, path) = temp_config(&toml);
+        let config = load(&path).unwrap();
+        assert_eq!(
+            config.collectors.optical.interval,
+            Duration::from_secs(7200)
+        );
+        assert_eq!(
+            config.collectors.optical.timeout,
+            Duration::from_millis(60_500)
         );
     }
 

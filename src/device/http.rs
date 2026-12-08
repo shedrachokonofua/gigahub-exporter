@@ -39,12 +39,13 @@ impl HttpDeviceClient {
     ) -> Result<Self, DeviceError> {
         let mut builder = reqwest::Client::builder()
             .timeout(request_timeout)
-            .pool_max_idle_per_host(1);
+            .pool_max_idle_per_host(1)
+            .tls_certs_only([]);
         if tls_accept_invalid_certs {
             // The GigaHub's self-signed cert (CN=self-signedkey) can never
             // pass verification; config validation guarantees this flag is
             // only set together with scheme = "https" (REQ 3.8).
-            builder = builder.danger_accept_invalid_certs(true);
+            builder = builder.tls_danger_accept_invalid_certs(true);
         }
         let client = builder
             .build()

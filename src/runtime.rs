@@ -157,7 +157,7 @@ pub async fn start(
 
     // 6. Set ready
     ready.store(true, Ordering::SeqCst);
-    let _ = sd_notify::notify(true, &[sd_notify::NotifyState::Ready]);
+    let _ = sd_notify::notify(&[sd_notify::NotifyState::Ready]);
     info!(event = "runtime_ready", "runtime is ready");
 
     // 7. Supervisor loop
@@ -192,7 +192,7 @@ pub async fn start(
                             interval.tick().await;
                             let any_alive = collector_handles.iter().any(|h| !h.is_finished());
                             if any_alive {
-                                let _ = sd_notify::notify(true, &[sd_notify::NotifyState::Watchdog]);
+                                let _ = sd_notify::notify(&[sd_notify::NotifyState::Watchdog]);
                             }
                         } else {
                             std::future::pending::<()>().await;
@@ -221,7 +221,7 @@ pub async fn start(
         } // end loop
 
         info!(event = "shutdown", "starting graceful shutdown");
-        let _ = sd_notify::notify(true, &[sd_notify::NotifyState::Stopping]);
+        let _ = sd_notify::notify(&[sd_notify::NotifyState::Stopping]);
         sup_ready.store(false, Ordering::SeqCst);
         let _ = sup_shutdown.send(true);
 
@@ -361,12 +361,9 @@ async fn device_gate(
 
         if let Some(error) = failure {
             warn!(event = "device_gate", attempts, %error, "waiting for device");
-            let _ = sd_notify::notify(
-                true,
-                &[sd_notify::NotifyState::Status(&format!(
-                    "waiting for device ({attempts} attempts)"
-                ))],
-            );
+            let _ = sd_notify::notify(&[sd_notify::NotifyState::Status(&format!(
+                "waiting for device ({attempts} attempts)"
+            ))]);
             let delay = Duration::from_secs((1u64 << (attempts - 1).min(6)).min(60));
             tokio::time::sleep(delay).await;
         }
@@ -413,7 +410,7 @@ async fn run_collector(
                 ctx.metrics
                     .collector_last_success
                     .get_or_create(&CollectorLabels { collector: name })
-                    .set(ctx.clock.now().timestamp());
+                    .set(crate::clock::epoch_seconds(ctx.clock.now()));
                 ctx.metrics
                     .collector_consecutive_failures
                     .get_or_create(&CollectorLabels { collector: name })

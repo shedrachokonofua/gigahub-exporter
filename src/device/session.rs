@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arc_swap::ArcSwapOption;
-use chrono::{DateTime, Utc};
 use fastrand;
+use jiff::Timestamp;
 use parking_lot::Mutex;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::Client;
@@ -24,7 +24,7 @@ pub struct SessionMetrics {
     pub authenticated: prometheus_client::metrics::gauge::Gauge,
     pub last_auth_timestamp: prometheus_client::metrics::gauge::Gauge,
     pub consecutive_auth_failures: prometheus_client::metrics::gauge::Gauge,
-    pub auth_timestamp: Arc<ArcSwapOption<DateTime<Utc>>>,
+    pub auth_timestamp: Arc<ArcSwapOption<Timestamp>>,
 }
 
 struct SessionState {
@@ -171,7 +171,9 @@ impl SessionManager {
                 inner.next_auth_allowed = self.clock.monotonic();
 
                 self.metrics.authenticated.set(1);
-                self.metrics.last_auth_timestamp.set(now.timestamp());
+                self.metrics
+                    .last_auth_timestamp
+                    .set(crate::clock::epoch_seconds(now));
                 self.metrics.consecutive_auth_failures.set(0);
                 self.metrics.auth_timestamp.store(Some(Arc::new(now)));
 

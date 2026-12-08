@@ -1,7 +1,7 @@
 //! Snapshot metadata types for collector runs.
 
 use crate::error::ErrorClass;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use ulid::Ulid;
@@ -9,9 +9,9 @@ use ulid::Ulid;
 /// Build a time-sortable snapshot id without pulling a second RNG stack into
 /// the exporter. The GigaHub collector already depends on `fastrand` for cycle
 /// jitter; 80 random bits preserve ULID collision resistance within a millisecond.
-pub fn new_snapshot_id(timestamp: DateTime<Utc>) -> Ulid {
+pub fn new_snapshot_id(timestamp: Timestamp) -> Ulid {
     let randomness = (u128::from(fastrand::u64(..)) << 16) | u128::from(fastrand::u16(..));
-    Ulid::from_parts(timestamp.timestamp_millis().max(0) as u64, randomness)
+    Ulid::from_parts(timestamp.as_millisecond().max(0) as u64, randomness)
 }
 
 /// Metadata identifying a single collector run cycle.
@@ -21,7 +21,7 @@ pub struct SnapshotMeta {
     pub collector: &'static str,
     pub source_type: &'static str,
     pub source_instance: Arc<str>,
-    pub started_at: DateTime<Utc>,
+    pub started_at: Timestamp,
     pub submitted: Arc<AtomicBool>,
     pub status: SnapshotStatus,
     pub error_class: Option<ErrorClass>,

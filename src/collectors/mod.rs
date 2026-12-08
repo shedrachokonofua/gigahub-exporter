@@ -86,7 +86,7 @@ impl std::error::Error for CollectorError {}
 pub fn build_collectors(
     config: &crate::config::Config,
     registry: &mut prometheus_client::registry::Registry,
-    session_age_timestamp: Arc<arc_swap::ArcSwapOption<chrono::DateTime<chrono::Utc>>>,
+    session_age_timestamp: Arc<arc_swap::ArcSwapOption<jiff::Timestamp>>,
     clock: Arc<dyn crate::clock::Clock>,
 ) -> Vec<Arc<dyn Collector>> {
     let mut collectors: Vec<Arc<dyn Collector>> = Vec::new();

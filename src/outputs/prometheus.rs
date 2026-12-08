@@ -64,7 +64,7 @@ pub struct SelfMetrics {
     pub session_authenticated: Gauge,
     pub session_last_auth_timestamp: Gauge,
     pub session_consecutive_auth_failures: Gauge,
-    pub session_age_timestamp: Arc<ArcSwapOption<chrono::DateTime<chrono::Utc>>>,
+    pub session_age_timestamp: Arc<ArcSwapOption<jiff::Timestamp>>,
     pub collector_runs: Family<CollectorRunLabels, Counter>,
     pub collector_duration: Family<CollectorLabels, Histogram>,
     pub collector_last_success: Family<CollectorLabels, Gauge>,
@@ -90,7 +90,13 @@ pub struct SelfMetrics {
 
 impl SelfMetrics {
     pub fn new(registry: &mut Registry) -> Self {
-        let build_info = Family::default();
+        let build_info: Family<BuildInfoLabels, Gauge> = Family::default();
+        build_info
+            .get_or_create(&BuildInfoLabels {
+                version: env!("GIGAHUB_EXPORTER_BUILD_VERSION"),
+                revision: env!("GIGAHUB_EXPORTER_GIT_REV"),
+            })
+            .set(1);
         registry.register(
             "gigahub_exporter_build_info",
             "Build information",
@@ -383,14 +389,14 @@ pub struct CacheAgeLabels {
 }
 
 pub struct CacheAgeCollector {
-    session_age_timestamp: Arc<ArcSwapOption<chrono::DateTime<chrono::Utc>>>,
+    session_age_timestamp: Arc<ArcSwapOption<jiff::Timestamp>>,
     collectors: Vec<(&'static str, Arc<dyn AgeProvider>)>,
     clock: Arc<dyn crate::clock::Clock>,
 }
 
 impl CacheAgeCollector {
     pub fn new(
-        session_age_timestamp: Arc<ArcSwapOption<chrono::DateTime<chrono::Utc>>>,
+        session_age_timestamp: Arc<ArcSwapOption<jiff::Timestamp>>,
         collectors: Vec<(&'static str, Arc<dyn AgeProvider>)>,
         clock: Arc<dyn crate::clock::Clock>,
     ) -> Self {
@@ -413,11 +419,7 @@ impl std::fmt::Debug for CacheAgeCollector {
 impl prometheus_client::collector::Collector for CacheAgeCollector {
     fn encode(&self, mut encoder: DescriptorEncoder<'_>) -> Result<(), std::fmt::Error> {
         if let Some(auth_time) = self.session_age_timestamp.load_full() {
-            let elapsed = self
-                .clock
-                .now()
-                .signed_duration_since(*auth_time)
-                .num_seconds();
+            let elapsed = self.clock.now().duration_since(*auth_time).as_secs();
             if elapsed >= 0 {
                 let mut metric = encoder.encode_descriptor(
                     "gigahub_exporter_session_age_seconds",
