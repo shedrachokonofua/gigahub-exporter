@@ -54,7 +54,7 @@ parking_lot = "0.13"
 # dyn async traits
 async-trait = "0.1"
 # Human-readable durations in TOML
-awhile = { version = "0.1", features = ["serde"] }
+awhile = { version = "0.9", features = ["serde"] }
 # percent-encoding of req= body
 percent-encoding = "2"
 
