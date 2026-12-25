@@ -39,7 +39,7 @@ include:
     inputs:
       module_sha: e6ffcce434709bd6f619cc08ef84277aed63bcb0
       package_name: gigahub-exporter
-      files: "dist/gigahub-exporter-linux-amd64"
+      files: "gigahub-exporter-linux-amd64"
       stage: release
       release_description: "Static x86_64 Linux release for Aether monitoring-stack deployment."
       needs:
